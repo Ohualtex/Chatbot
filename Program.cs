@@ -1,0 +1,18 @@
+using Chatbot.Services;
+using Chatbot.UI;
+
+namespace Chatbot;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main()
+    {
+        ApplicationConfiguration.Initialize();
+        using var client = new HttpClient { BaseAddress = new Uri("http://127.0.0.1:11434/"), Timeout = TimeSpan.FromMinutes(3) };
+        using Stream iconStream = typeof(Program).Assembly.GetManifestResourceStream("Chatbot.AppIcon")!;
+        using var icon = new Icon(iconStream);
+        using var form = new ChatForm(new ChatService(client)) { Icon = icon };
+        Application.Run(form);
+    }
+}

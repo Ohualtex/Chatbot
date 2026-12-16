@@ -1,0 +1,41 @@
+namespace Chatbot.Models;
+
+internal sealed record ChatMessage(string Role, string Content);
+
+internal sealed class ChatTurn(string prompt)
+{
+    internal string Prompt { get; } = prompt;
+    internal string? Reply { get; set; }
+    internal string? Error { get; set; }
+}
+
+internal sealed class ChatConversation
+{
+    internal List<ChatTurn> Turns { get; } = [];
+    internal string Draft { get; set; } = "";
+    internal string Title
+    {
+        get
+        {
+            if (Turns.Count == 0) return "New chat";
+            string text = Turns[0].Prompt.ReplaceLineEndings(" ").Trim();
+            var elements = new System.Globalization.StringInfo(text);
+            return elements.LengthInTextElements <= 36 ? text : elements.SubstringByTextElements(0, 35) + "…";
+        }
+    }
+
+    internal List<ChatMessage> ContextFor(ChatTurn current)
+    {
+        // A failed or cancelled turn must not become part of the model's context.
+        var messages = new List<ChatMessage>();
+        foreach (var turn in Turns)
+        {
+            if (ReferenceEquals(turn, current)) break;
+            if (turn.Reply is not { } reply) continue;
+            messages.Add(new ChatMessage("user", turn.Prompt));
+            messages.Add(new ChatMessage("assistant", reply));
+        }
+        messages.Add(new ChatMessage("user", current.Prompt));
+        return messages;
+    }
+}

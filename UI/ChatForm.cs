@@ -1,0 +1,395 @@
+using Chatbot.Models;
+using Chatbot.Services;
+
+namespace Chatbot.UI;
+
+internal sealed class ChatForm : Form
+{
+    private readonly ChatService service;
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly List<ChatConversation> conversations = [];
+    private readonly HashSet<string> installedModels = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Font uiFont = new("Segoe UI", 12f);
+    private readonly Font brandFont = new("Segoe UI", 19f, FontStyle.Bold);
+    private readonly Font messageFont = new("Segoe UI", 13.5f);
+    private readonly Font smallFont = new("Segoe UI", 10f);
+    private readonly BufferedFlowPanel chatList = new() { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Sidebar, Margin = Padding.Empty };
+    private readonly BufferedScrollPanel transcript = new() { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Canvas, Margin = Padding.Empty, Padding = new Padding(2, 23, 2, 8) };
+    private readonly ComboBox modelPicker = new() { DropDownStyle = ComboBoxStyle.DropDownList, DrawMode = DrawMode.OwnerDrawFixed, FlatStyle = FlatStyle.Flat, Width = 230, ItemHeight = 26, BackColor = Color.White, ForeColor = Theme.Ink, Margin = new Padding(8, 3, 12, 3) };
+    private readonly Label connection = new() { Text = "● Checking…", AutoSize = true, ForeColor = Theme.Muted, Anchor = AnchorStyles.Left, Margin = new Padding(8, 10, 0, 0) };
+    private readonly Label footer = new() { Text = "Local model • Messages stay on this device", Dock = DockStyle.Fill, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Margin = new Padding(5, 0, 0, 0) };
+    private readonly TextBox input = new() { Multiline = true, AcceptsReturn = true, BorderStyle = BorderStyle.None, BackColor = Theme.Canvas, ForeColor = Theme.Ink, Dock = DockStyle.Fill, ScrollBars = ScrollBars.None, Margin = Padding.Empty, AccessibleName = "Message" };
+    private readonly Label hint = new() { Text = "Type a message…", AutoSize = true, ForeColor = Theme.Muted, BackColor = Theme.Canvas, Location = new Point(0, 2), Cursor = Cursors.IBeam };
+    private readonly ChatButton send = new("", Glyph.Send, primary: true) { AccessibleName = "Send message", Width = 54, Height = 44, BackColor = Theme.Canvas };
+    private readonly ChatButton stop = new("", Glyph.Stop) { AccessibleName = "Stop response", Width = 44, Height = 44, BackColor = Theme.Canvas, Surface = Theme.Tile };
+    private readonly ToolTip tooltips = new();
+    private ChatConversation current = new();
+    private CancellationTokenSource? pending;
+    private bool online;
+    private bool checking;
+    private bool resizingRows;
+    private bool rowLayoutPending;
+    private bool closing;
+    private bool resourcesDisposed;
+
+    internal ChatForm(ChatService service)
+    {
+        this.service = service;
+        Text = "Chatbot";
+        StartPosition = FormStartPosition.CenterScreen;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        Font = uiFont;
+        BackColor = Theme.Canvas;
+        ForeColor = Theme.Ink;
+        ClientSize = new Size(1170, 690);
+        MinimumSize = new Size(820, 530);
+        input.Font = messageFont;
+        hint.Font = messageFont;
+        footer.Font = smallFont;
+        modelPicker.AccessibleName = "Model";
+        modelPicker.DrawItem += DrawModel;
+        modelPicker.Items.Add(new ModelChoice(ChatService.DefaultModel));
+        modelPicker.SelectedIndex = 0;
+        modelPicker.SelectedIndexChanged += (_, _) => UpdateConnectionStatus();
+        BuildLayout();
+        input.TextChanged += (_, _) => { current.Draft = input.Text; RefreshInput(); };
+        input.GotFocus += (_, _) => RefreshInput();
+        input.LostFocus += (_, _) => RefreshInput();
+        input.KeyDown += InputKeyDown;
+        hint.Click += (_, _) => input.Focus();
+        send.Click += async (_, _) => await SendAsync();
+        stop.Click += (_, _) => pending?.Cancel();
+        tooltips.SetToolTip(send, "Send message (Enter)");
+        tooltips.SetToolTip(stop, "Stop response");
+        chatList.ClientSizeChanged += (_, _) => ResizeChatList();
+        transcript.ClientSizeChanged += (_, _) => ScheduleRowLayout();
+        StartConversation();
+        RefreshInput();
+        Shown += async (_, _) => await RefreshConnectionAsync();
+    }
+
+    private void BuildLayout()
+    {
+        var shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, BackColor = Theme.Canvas };
+        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 258));
+        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var sidebar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, BackColor = Theme.Sidebar, Padding = new Padding(18, 16, 18, 14), Margin = Padding.Empty };
+        sidebar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
+        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
+        sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
+        var brand = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.Sidebar, Margin = Padding.Empty };
+        brand.Controls.Add(new GlyphView { Glyph = Glyph.Spark, ForeColor = Theme.Accent, Surface = Theme.Sidebar, BackColor = Theme.Sidebar, Width = 39, Height = 42, Margin = new Padding(0, 3, 6, 0) });
+        brand.Controls.Add(new Label { Text = "Chatbot", Font = brandFont, AutoSize = true, ForeColor = Theme.Ink, Margin = new Padding(0, 7, 0, 0) });
+        var newChat = new ChatButton("New chat", Glyph.Plus, primary: true) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 14) };
+        newChat.Click += (_, _) => StartConversation();
+        var settings = new ChatButton("Settings", Glyph.Gear) { Dock = DockStyle.Fill, AlignLeft = true, Margin = Padding.Empty };
+        settings.Click += (_, _) => ShowConnections();
+        sidebar.Controls.Add(brand, 0, 0);
+        sidebar.Controls.Add(newChat, 0, 1);
+        sidebar.Controls.Add(chatList, 0, 2);
+        sidebar.Controls.Add(settings, 0, 3);
+
+        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(22, 14, 22, 14), Margin = Padding.Empty, BackColor = Theme.Canvas };
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute, 70));
+        body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute, 77));
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+
+        var header = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = Padding.Empty, Padding = new Padding(0, 3, 0, 0) };
+        var badge = new RoundedSurface { Width = 174, Height = 42, Surface = Color.FromArgb(228, 237, 252), BackColor = Theme.Canvas, CornerRadius = 19, Margin = new Padding(0, 0, 8, 0) };
+        badge.Controls.Add(new GlyphView { Glyph = Glyph.Computer, Surface = badge.Surface, BackColor = badge.Surface, ForeColor = Theme.Ink, Bounds = new Rectangle(9, 6, 29, 29) });
+        badge.Controls.Add(new Label { Text = "Ollama • Local", AutoSize = true, BackColor = badge.Surface, ForeColor = Theme.Ink, Location = new Point(43, 10) });
+        header.Controls.Add(badge);
+        var modelSurface = new RoundedSurface { Width = 242, Height = 42, Surface = Color.White, Outline = Theme.Border, BackColor = Theme.Canvas, CornerRadius = 9, Margin = new Padding(6, 0, 10, 0), Padding = new Padding(4, 5, 4, 4) };
+        modelPicker.Dock = DockStyle.Fill;
+        modelPicker.Margin = Padding.Empty;
+        modelSurface.Controls.Add(modelPicker);
+        header.Controls.Add(modelSurface);
+        header.Controls.Add(connection);
+        void FitHeader()
+        {
+            int available = header.ClientSize.Width - badge.Width - badge.Margin.Horizontal - modelSurface.Margin.Horizontal -
+                connection.GetPreferredSize(Size.Empty).Width - connection.Margin.Horizontal - header.Padding.Horizontal;
+            int preferred = Math.Clamp(available, LogicalToDeviceUnits(100), LogicalToDeviceUnits(242));
+            if (modelSurface.Width != preferred) modelSurface.Width = preferred;
+        }
+        header.ClientSizeChanged += (_, _) => FitHeader();
+        connection.TextChanged += (_, _) => FitHeader();
+
+        var composer = new RoundedSurface { Dock = DockStyle.Fill, Surface = Theme.Canvas, Outline = Theme.Accent, BackColor = Theme.Canvas, Padding = new Padding(12, 10, 9, 9), CornerRadius = 15, Margin = new Padding(0, 0, 0, 2) };
+        var composerLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = Padding.Empty, BackColor = Theme.Canvas };
+        composerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 34));
+        composerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        composerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 50));
+        composerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 60));
+        composerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var chatGlyph = new GlyphView { Glyph = Glyph.Chat, Surface = Theme.Canvas, BackColor = Theme.Canvas, ForeColor = Theme.Muted, Width = 32, Height = 32, Anchor = AnchorStyles.Top, Margin = new Padding(0, 5, 0, 0) };
+        var editor = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Canvas, Padding = new Padding(0, 3, 2, 0), Margin = Padding.Empty };
+        editor.Controls.Add(input);
+        editor.Controls.Add(hint);
+        hint.BringToFront();
+        send.Anchor = AnchorStyles.None;
+        stop.Anchor = AnchorStyles.None;
+        composerLayout.Controls.Add(chatGlyph, 0, 0);
+        composerLayout.Controls.Add(editor, 1, 0);
+        composerLayout.Controls.Add(stop, 2, 0);
+        composerLayout.Controls.Add(send, 3, 0);
+        composer.Controls.Add(composerLayout);
+        body.Controls.Add(header, 0, 0);
+        body.Controls.Add(transcript, 0, 1);
+        body.Controls.Add(composer, 0, 2);
+        body.Controls.Add(footer, 0, 3);
+        shell.Controls.Add(sidebar, 0, 0);
+        shell.Controls.Add(body, 1, 0);
+        Controls.Add(shell);
+    }
+
+    private void StartConversation()
+    {
+        if (conversations.Count > 0 && current.Turns.Count == 0) { input.Focus(); return; }
+        current = new ChatConversation();
+        conversations.Insert(0, current);
+        input.Clear();
+        RefreshChatList();
+        RenderConversation();
+        input.Focus();
+    }
+
+    private void SelectConversation(ChatConversation conversation)
+    {
+        if (ReferenceEquals(current, conversation)) return;
+        current = conversation;
+        input.Text = conversation.Draft;
+        RefreshChatList();
+        RenderConversation();
+    }
+
+    private void RefreshChatList()
+    {
+        chatList.SuspendLayout();
+        DisposeChildren(chatList);
+        foreach (var chat in conversations)
+        {
+            var button = new ChatButton(chat.Title, Glyph.Chat) { AlignLeft = true, Surface = ReferenceEquals(chat, current) ? Theme.Selection : Theme.Sidebar, Margin = new Padding(0, 0, 0, 5) };
+            button.Click += (_, _) => SelectConversation(chat);
+            chatList.Controls.Add(button);
+        }
+        ResizeChatList();
+        chatList.ResumeLayout();
+    }
+
+    private void ResizeChatList()
+    {
+        foreach (Control control in chatList.Controls) control.Width = Math.Max(40, chatList.ClientSize.Width - (chatList.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0));
+    }
+
+    private void RenderConversation(bool follow = true)
+    {
+        int previous = -transcript.AutoScrollPosition.Y;
+        transcript.AutoScrollPosition = Point.Empty;
+        transcript.SuspendLayout();
+        DisposeChildren(transcript);
+        if (current.Turns.Count == 0)
+        {
+            var empty = new Label { Text = "Start a conversation", ForeColor = Theme.Muted, Font = messageFont, AutoSize = true, Location = new Point(15, 24), Margin = new Padding(15, 24, 0, 0) };
+            transcript.Controls.Add(empty);
+        }
+        foreach (var turn in current.Turns)
+        {
+            transcript.Controls.Add(new MessageRow(turn.Prompt, fromUser: true) { Font = messageFont });
+            transcript.Controls.Add(new MessageRow(turn.Reply ?? turn.Error ?? "Thinking…", fromUser: false, error: turn.Error is not null) { Font = messageFont });
+        }
+        ResizeRows();
+        transcript.ResumeLayout(true);
+        transcript.AutoScrollPosition = new Point(0, follow ? Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height) : previous);
+    }
+
+    private void ScheduleRowLayout()
+    {
+        if (closing || rowLayoutPending) return;
+        if (!IsHandleCreated) { ResizeRows(); return; }
+        // WinForms calculates scroll extents during parent layout; recalculate once after it settles.
+        rowLayoutPending = true;
+        BeginInvoke(() =>
+        {
+            rowLayoutPending = false;
+            if (closing) return;
+            ResizeRows();
+            transcript.PerformLayout();
+        });
+    }
+
+    private void ResizeRows()
+    {
+        if (resizingRows) return;
+        resizingRows = true;
+        try
+        {
+            int width = Math.Max(80, transcript.ClientSize.Width - transcript.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - 2);
+            int offset = transcript.AutoScrollPosition.Y;
+            int y = transcript.Padding.Top;
+            foreach (var row in transcript.Controls.OfType<MessageRow>())
+            {
+                row.ResizeRow(width);
+                row.Location = new Point(transcript.Padding.Left, y + offset);
+                y += row.Height + row.Margin.Bottom;
+            }
+            transcript.AutoScrollMinSize = new Size(0, y + transcript.Padding.Bottom);
+        }
+        finally { resizingRows = false; }
+    }
+
+    private static void DisposeChildren(Control parent)
+    {
+        for (int i = parent.Controls.Count - 1; i >= 0; i--) parent.Controls[i].Dispose();
+    }
+
+    private string SelectedModel => (modelPicker.SelectedItem as ModelChoice)?.Name ?? ChatService.DefaultModel;
+
+    private async Task RefreshConnectionAsync()
+    {
+        if (checking || closing) return;
+        checking = true;
+        UpdateConnectionStatus();
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(4));
+            var models = await service.GetModelsAsync(timeout.Token);
+            if (closing) return;
+            online = true;
+            string selected = SelectedModel;
+            installedModels.Clear();
+            foreach (string model in models) installedModels.Add(model);
+            modelPicker.BeginUpdate();
+            try
+            {
+                modelPicker.Items.Clear();
+                foreach (string name in new[] { ChatService.DefaultModel }.Concat(models).Append(selected).Distinct(StringComparer.OrdinalIgnoreCase))
+                    modelPicker.Items.Add(new ModelChoice(name));
+                modelPicker.SelectedItem = modelPicker.Items.Cast<ModelChoice>().First(item => item.Name.Equals(selected, StringComparison.OrdinalIgnoreCase));
+            }
+            finally { modelPicker.EndUpdate(); }
+        }
+        catch (Exception error) when (error is HttpRequestException or ChatServiceException or OperationCanceledException)
+        {
+            online = false;
+            installedModels.Clear();
+        }
+        finally
+        {
+            checking = false;
+            if (!closing) UpdateConnectionStatus();
+        }
+    }
+
+    private void UpdateConnectionStatus()
+    {
+        modelPicker.Enabled = pending is null && !checking;
+        bool ready = online && installedModels.Contains(SelectedModel);
+        connection.Text = checking ? "● Checking…" : ready ? "● Connected" : online ? "● Model missing" : "● Ollama offline";
+        connection.ForeColor = ready ? Theme.Green : checking ? Theme.Muted : Theme.Error;
+        tooltips.SetToolTip(connection, ready ? "Local model is ready." : online ? $"Install {SelectedModel} using Ollama." : "Start Ollama and refresh the connection in Settings.");
+    }
+
+    private async Task SendAsync()
+    {
+        string prompt = input.Text.Trim();
+        if (pending is not null || string.IsNullOrWhiteSpace(prompt) || closing) return;
+        var owner = current;
+        var turn = new ChatTurn(prompt);
+        owner.Turns.Add(turn);
+        var model = SelectedModel;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        pending = request;
+        input.Clear();
+        RefreshChatList();
+        RenderConversation();
+        RefreshInput();
+        try
+        {
+            turn.Reply = await service.SendAsync(model, owner.ContextFor(turn), request.Token);
+            online = true;
+            installedModels.Add(model);
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { turn.Error = "Response stopped."; }
+        catch (OperationCanceledException) { turn.Error = "The model timed out. Try a shorter message."; }
+        catch (HttpRequestException) { online = false; turn.Error = "Couldn't connect to Ollama. Make sure it is running and try again."; }
+        catch (ChatServiceException error) { turn.Error = error.Message; }
+        finally
+        {
+            pending = null;
+            if (!closing)
+            {
+                if (ReferenceEquals(owner, current))
+                    RenderConversation(-transcript.AutoScrollPosition.Y >= Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height - 8));
+                RefreshInput();
+                UpdateConnectionStatus();
+            }
+        }
+    }
+
+    private void RefreshInput()
+    {
+        hint.Visible = input.TextLength == 0 && !input.Focused;
+        send.Enabled = pending is null && !string.IsNullOrWhiteSpace(input.Text);
+        stop.Enabled = pending is not null;
+        modelPicker.Enabled = pending is null && !checking;
+        footer.Text = pending is null ? "Local model • Messages stay on this device" : "Generating a response…";
+    }
+
+    private async void InputKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyCode != Keys.Enter || e.Shift) return;
+        e.SuppressKeyPress = true;
+        await SendAsync();
+    }
+
+    private void ShowConnections()
+    {
+        using var dialog = new ConnectionForm(SelectedModel, connection.Text, RefreshConnectionAsync, () => connection.Text) { Font = uiFont };
+        dialog.ShowDialog(this);
+    }
+
+    private static void DrawModel(object? sender, DrawItemEventArgs e)
+    {
+        if (sender is not ComboBox picker) return;
+        bool edit = e.State.HasFlag(DrawItemState.ComboBoxEdit);
+        bool selected = e.State.HasFlag(DrawItemState.Selected);
+        using var fill = new SolidBrush(!edit && selected ? Theme.Selection : Color.White);
+        e.Graphics.FillRectangle(fill, e.Bounds);
+        if (e.Index < 0 || e.Index >= picker.Items.Count) return;
+        var bounds = Rectangle.Inflate(e.Bounds, -8, 0);
+        TextRenderer.DrawText(e.Graphics, picker.GetItemText(picker.Items[e.Index]), picker.Font, bounds, Theme.Ink,
+            TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        base.OnFormClosing(e);
+        if (e.Cancel) return;
+        closing = true;
+        lifetime.Cancel();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && !resourcesDisposed) { closing = true; lifetime.Cancel(); }
+        base.Dispose(disposing);
+        if (!disposing || resourcesDisposed) return;
+        resourcesDisposed = true;
+        lifetime.Dispose();
+        tooltips.Dispose();
+        uiFont.Dispose(); brandFont.Dispose(); messageFont.Dispose(); smallFont.Dispose();
+    }
+
+    private sealed record ModelChoice(string Name)
+    {
+        public override string ToString() => Name.Equals(ChatService.DefaultModel, StringComparison.OrdinalIgnoreCase) ? "Qwen3 4B Instruct" : Name;
+    }
+}
