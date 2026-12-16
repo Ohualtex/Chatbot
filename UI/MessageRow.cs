@@ -28,6 +28,7 @@ internal sealed class MessageRow : Panel
             ForeColor = fromUser ? Theme.Ink : Theme.Accent,
             BackColor = Theme.Canvas,
             Surface = Theme.Tile,
+            IconPadding = fromUser ? 7 : 4,
             CornerRadius = 10
         };
         bubble.Controls.Add(message);

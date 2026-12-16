@@ -82,7 +82,7 @@ internal sealed class ChatForm : Form
         sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
         var brand = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.Sidebar, Margin = Padding.Empty };
-        brand.Controls.Add(new GlyphView { Glyph = Glyph.Spark, ForeColor = Theme.Accent, Surface = Theme.Sidebar, BackColor = Theme.Sidebar, Width = 39, Height = 42, Margin = new Padding(0, 3, 6, 0) });
+        brand.Controls.Add(new GlyphView { Glyph = Glyph.Spark, ForeColor = Theme.Accent, Surface = Theme.Sidebar, BackColor = Theme.Sidebar, Width = 39, Height = 42, IconPadding = 2, Margin = new Padding(0, 3, 6, 0) });
         brand.Controls.Add(new Label { Text = "Chatbot", Font = brandFont, AutoSize = true, ForeColor = Theme.Ink, Margin = new Padding(0, 7, 0, 0) });
         var newChat = new ChatButton("New chat", Glyph.Plus, primary: true) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 14) };
         newChat.Click += (_, _) => StartConversation();
@@ -102,13 +102,31 @@ internal sealed class ChatForm : Form
 
         var header = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = Padding.Empty, Padding = new Padding(0, 3, 0, 0) };
         var badge = new RoundedSurface { Width = 174, Height = 42, Surface = Color.FromArgb(228, 237, 252), BackColor = Theme.Canvas, CornerRadius = 19, Margin = new Padding(0, 0, 8, 0) };
-        badge.Controls.Add(new GlyphView { Glyph = Glyph.Computer, Surface = badge.Surface, BackColor = badge.Surface, ForeColor = Theme.Ink, Bounds = new Rectangle(9, 6, 29, 29) });
+        badge.Controls.Add(new GlyphView { Glyph = Glyph.Llama, Surface = badge.Surface, BackColor = badge.Surface, ForeColor = Theme.Ink, IconPadding = 1, Bounds = new Rectangle(8, 4, 32, 34) });
         badge.Controls.Add(new Label { Text = "Ollama • Local", AutoSize = true, BackColor = badge.Surface, ForeColor = Theme.Ink, Location = new Point(43, 10) });
         header.Controls.Add(badge);
         var modelSurface = new RoundedSurface { Width = 242, Height = 42, Surface = Color.White, Outline = Theme.Border, BackColor = Theme.Canvas, CornerRadius = 9, Margin = new Padding(6, 0, 10, 0), Padding = new Padding(4, 5, 4, 4) };
         modelPicker.Dock = DockStyle.Fill;
         modelPicker.Margin = Padding.Empty;
         modelSurface.Controls.Add(modelPicker);
+        // Keep the native ComboBox semantics and replace only its visible arrow.
+        var arrow = new GlyphView { Glyph = Glyph.Chevron, Surface = Color.White, BackColor = Color.White, ForeColor = Theme.Muted, IconPadding = 3, CornerRadius = 0, Cursor = Cursors.Hand };
+        modelSurface.Controls.Add(arrow);
+        arrow.BringToFront();
+        void PositionArrow()
+        {
+            int width = LogicalToDeviceUnits(22);
+            arrow.Bounds = new Rectangle(modelPicker.Right - width, modelPicker.Top, width, modelPicker.Height);
+        }
+        modelPicker.SizeChanged += (_, _) => PositionArrow();
+        modelPicker.LocationChanged += (_, _) => PositionArrow();
+        arrow.Click += (_, _) =>
+        {
+            if (!modelPicker.Enabled) return;
+            modelPicker.Focus();
+            modelPicker.DroppedDown = !modelPicker.DroppedDown;
+        };
+        PositionArrow();
         header.Controls.Add(modelSurface);
         header.Controls.Add(connection);
         void FitHeader()
@@ -128,7 +146,7 @@ internal sealed class ChatForm : Form
         composerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 50));
         composerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 60));
         composerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var chatGlyph = new GlyphView { Glyph = Glyph.Chat, Surface = Theme.Canvas, BackColor = Theme.Canvas, ForeColor = Theme.Muted, Width = 32, Height = 32, Anchor = AnchorStyles.Top, Margin = new Padding(0, 5, 0, 0) };
+        var chatGlyph = new GlyphView { Glyph = Glyph.Chat, Surface = Theme.Canvas, BackColor = Theme.Canvas, ForeColor = Theme.Muted, Width = 32, Height = 32, IconPadding = 3, Anchor = AnchorStyles.Top, Margin = new Padding(0, 5, 0, 0) };
         var editor = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Canvas, Padding = new Padding(0, 3, 2, 0), Margin = Padding.Empty };
         editor.Controls.Add(input);
         editor.Controls.Add(hint);
@@ -143,7 +161,12 @@ internal sealed class ChatForm : Form
         body.Controls.Add(header, 0, 0);
         body.Controls.Add(transcript, 0, 1);
         body.Controls.Add(composer, 0, 2);
-        body.Controls.Add(footer, 0, 3);
+        var footerRow = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 2, RowCount = 1, BackColor = Theme.Canvas };
+        footerRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 27));
+        footerRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footerRow.Controls.Add(new GlyphView { Glyph = Glyph.Computer, ForeColor = Theme.Muted, Surface = Theme.Canvas, BackColor = Theme.Canvas, IconPadding = 3, Width = 23, Height = 23, Anchor = AnchorStyles.None, Margin = Padding.Empty }, 0, 0);
+        footerRow.Controls.Add(footer, 1, 0);
+        body.Controls.Add(footerRow, 0, 3);
         shell.Controls.Add(sidebar, 0, 0);
         shell.Controls.Add(body, 1, 0);
         Controls.Add(shell);

@@ -33,13 +33,46 @@ internal static class Theme
     }
 }
 
-internal enum Glyph { None, Spark, Chat, Plus, Gear, Send, Stop, Computer, User }
+internal enum Glyph { None, Spark, Chat, Plus, Gear, Send, Stop, Computer, User, Llama, Chevron }
 
 internal static class Glyphs
 {
+    // The same rounded sparkle is used for navigation, assistant avatars and the application icon.
+    private static GraphicsPath CreateSpark()
+    {
+        var path = new GraphicsPath(FillMode.Alternate);
+        AddContour(1f);
+        AddContour(.34f);
+        return path;
+
+        void AddContour(float scale)
+        {
+            path.StartFigure();
+            for (int quadrant = 0; quadrant < 4; quadrant++)
+            {
+                PointF At(float x, float y)
+                {
+                    x = (x - 12) * scale;
+                    y = (y - 12) * scale;
+                    return quadrant switch
+                    {
+                        0 => new PointF(12 + x, 12 + y),
+                        1 => new PointF(12 - y, 12 + x),
+                        2 => new PointF(12 - x, 12 - y),
+                        _ => new PointF(12 + y, 12 - x)
+                    };
+                }
+                path.AddBezier(At(12, .8f), At(12.6f, .8f), At(13, 2f), At(13.5f, 4f));
+                path.AddBezier(At(13.5f, 4f), At(14.8f, 8.4f), At(16.9f, 9.3f), At(20.8f, 10.4f));
+                path.AddBezier(At(20.8f, 10.4f), At(22.5f, 10.8f), At(23.2f, 11.4f), At(23.2f, 12));
+            }
+            path.CloseFigure();
+        }
+    }
+
     internal static void Draw(Graphics graphics, Glyph glyph, Rectangle bounds, Color color)
     {
-        if (glyph == Glyph.None) return;
+        if (glyph == Glyph.None || bounds.Width <= 0 || bounds.Height <= 0) return;
         var saved = graphics.Save();
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         float size = Math.Min(bounds.Width, bounds.Height);
@@ -50,31 +83,62 @@ internal static class Glyphs
         switch (glyph)
         {
             case Glyph.Spark:
-                using (var spark = new GraphicsPath())
-                {
-                    spark.AddBezier(12, 1, 13.5f, 8, 16, 10.5f, 23, 12);
-                    spark.AddBezier(23, 12, 16, 13.5f, 13.5f, 16, 12, 23);
-                    spark.AddBezier(12, 23, 10.5f, 16, 8, 13.5f, 1, 12);
-                    spark.AddBezier(1, 12, 8, 10.5f, 10.5f, 8, 12, 1);
-                    spark.CloseFigure();
-                    graphics.FillPath(brush, spark);
-                }
+                using (var spark = CreateSpark())
+                using (var gradient = new LinearGradientBrush(new RectangleF(0, 0, 24, 24), ControlPaint.Light(color, .32f), color, 45f))
+                    graphics.FillPath(gradient, spark);
                 break;
             case Glyph.Chat:
-                using (var bubble = Theme.Rounded(new RectangleF(3, 4, 18, 13), 3))
-                    graphics.DrawPath(pen, bubble);
-                graphics.DrawLines(pen, [new PointF(7, 17), new PointF(7, 21), new PointF(12, 17)]);
+                using (var chat = new GraphicsPath())
+                {
+                    chat.AddLine(7, 3.5f, 17, 3.5f);
+                    chat.AddBezier(17, 3.5f, 20, 3.5f, 21, 5, 21, 7);
+                    chat.AddLine(21, 7, 21, 13);
+                    chat.AddBezier(21, 13, 21, 15.5f, 19.5f, 17, 17, 17);
+                    chat.AddLines([new PointF(17, 17), new PointF(12, 17), new PointF(7, 21), new PointF(7, 17)]);
+                    chat.AddBezier(7, 17, 4.5f, 17, 3, 15.5f, 3, 13);
+                    chat.AddLine(3, 13, 3, 7);
+                    chat.AddBezier(3, 7, 3, 5, 4.5f, 3.5f, 7, 3.5f);
+                    chat.CloseFigure();
+                    graphics.DrawPath(pen, chat);
+                }
+                break;
+            case Glyph.Llama:
+                // A soft, woolly outline with tall ears and a compact, friendly face.
+                using (var llama = new GraphicsPath())
+                {
+                    llama.AddLine(5, 23, 5, 19.4f);
+                    llama.AddBezier(5, 19.4f, 3.6f, 18.4f, 3.6f, 16.3f, 4.8f, 15.3f);
+                    llama.AddBezier(4.8f, 15.3f, 2.9f, 14.4f, 2.8f, 11.9f, 4.7f, 10.9f);
+                    llama.AddBezier(4.7f, 10.9f, 3.4f, 9.1f, 4.4f, 7.2f, 6.4f, 6.6f);
+                    llama.AddBezier(6.4f, 6.6f, 5.8f, 4.7f, 5.9f, 1.2f, 7.7f, 1.2f);
+                    llama.AddBezier(7.7f, 1.2f, 9.2f, 1.1f, 9.8f, 4.1f, 9.9f, 5.9f);
+                    llama.AddBezier(9.9f, 5.9f, 11.3f, 5.4f, 12.7f, 5.4f, 14.1f, 5.9f);
+                    llama.AddBezier(14.1f, 5.9f, 14.2f, 4.1f, 14.8f, 1.1f, 16.3f, 1.2f);
+                    llama.AddBezier(16.3f, 1.2f, 18.1f, 1.2f, 18.2f, 4.7f, 17.6f, 6.6f);
+                    llama.AddBezier(17.6f, 6.6f, 19.6f, 7.2f, 20.6f, 9.1f, 19.3f, 10.9f);
+                    llama.AddBezier(19.3f, 10.9f, 21.2f, 11.9f, 21.1f, 14.4f, 19.2f, 15.3f);
+                    llama.AddBezier(19.2f, 15.3f, 20.4f, 16.3f, 20.4f, 18.4f, 19, 19.4f);
+                    llama.AddLine(19, 19.4f, 19, 23);
+                    graphics.DrawPath(pen, llama);
+                }
+                graphics.FillEllipse(brush, 8.5f, 10.1f, 1.6f, 1.9f);
+                graphics.FillEllipse(brush, 13.9f, 10.1f, 1.6f, 1.9f);
+                graphics.DrawLines(pen, [new PointF(11, 12.7f), new PointF(12, 13.5f), new PointF(13, 12.7f)]);
+                graphics.DrawArc(pen, 10, 13.1f, 4, 3.0f, 8, 164);
+                break;
+            case Glyph.Chevron:
+                graphics.DrawLines(pen, [new PointF(5, 9), new PointF(12, 16), new PointF(19, 9)]);
                 break;
             case Glyph.Plus:
                 graphics.DrawLine(pen, 12, 4, 12, 20);
                 graphics.DrawLine(pen, 4, 12, 20, 12);
                 break;
             case Glyph.Send:
-                graphics.DrawPolygon(pen, [new PointF(3, 3), new PointF(21, 12), new PointF(3, 21), new PointF(7, 12)]);
+                graphics.DrawPolygon(pen, [new PointF(2.5f, 3), new PointF(22, 12), new PointF(2.5f, 21), new PointF(7, 12)]);
                 graphics.DrawLine(pen, 7, 12, 21, 12);
                 break;
             case Glyph.Stop:
-                using (var stop = Theme.Rounded(new RectangleF(5, 5, 14, 14), 2)) graphics.FillPath(brush, stop);
+                using (var stop = Theme.Rounded(new RectangleF(4.5f, 4.5f, 15, 15), 2.2f)) graphics.FillPath(brush, stop);
                 break;
             case Glyph.Computer:
                 graphics.DrawRectangle(pen, 3, 4, 18, 13);
@@ -82,14 +146,14 @@ internal static class Glyphs
                 graphics.DrawLine(pen, 7, 20, 17, 20);
                 break;
             case Glyph.User:
-                graphics.DrawEllipse(pen, 8, 3, 8, 8);
-                graphics.DrawArc(pen, 4, 11, 16, 15, 180, 180);
+                graphics.DrawEllipse(pen, 8, 2.8f, 8, 8);
+                graphics.DrawBezier(pen, 4, 21, 4, 11.5f, 20, 11.5f, 20, 21);
                 break;
             case Glyph.Gear:
                 var points = Enumerable.Range(0, 32).Select(i =>
                 {
                     double angle = i * Math.PI / 16;
-                    float radius = i % 4 is 0 or 3 ? 8f : 10.5f;
+                    float radius = i % 4 is 0 or 3 ? 7.8f : 10.7f;
                     return new PointF(12 + radius * (float)Math.Cos(angle), 12 + radius * (float)Math.Sin(angle));
                 }).ToArray();
                 graphics.DrawPolygon(pen, points);
@@ -167,7 +231,7 @@ internal sealed class ChatButton : Button
             e.Graphics.DrawPath(focus, shape);
         }
         Color ink = Enabled ? ForeColor : Color.FromArgb(157, 151, 182);
-        int iconSize = LogicalToDeviceUnits(22);
+        int iconSize = LogicalToDeviceUnits(25);
         int inset = LogicalToDeviceUnits(14);
         int gap = LogicalToDeviceUnits(10);
         bool hasText = !string.IsNullOrEmpty(Text);
@@ -193,6 +257,8 @@ internal sealed class GlyphView : Control
     internal Color Surface { get; init; } = Theme.Tile;
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal int CornerRadius { get; init; } = 10;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal int IconPadding { get; init; } = 5;
     internal GlyphView() => SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -202,7 +268,7 @@ internal sealed class GlyphView : Control
         using var path = Theme.Rounded(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), LogicalToDeviceUnits(CornerRadius));
         using var fill = new SolidBrush(Surface);
         e.Graphics.FillPath(fill, path);
-        int pad = LogicalToDeviceUnits(7);
+        int pad = LogicalToDeviceUnits(IconPadding);
         Glyphs.Draw(e.Graphics, Glyph, Rectangle.Inflate(ClientRectangle, -pad, -pad), ForeColor);
     }
 }
