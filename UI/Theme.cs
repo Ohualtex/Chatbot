@@ -5,16 +5,16 @@ namespace Chatbot.UI;
 
 internal static class Theme
 {
-    internal static readonly Color Canvas = Color.FromArgb(249, 248, 252);
-    internal static readonly Color Sidebar = Color.FromArgb(234, 236, 248);
+    internal static readonly Color Canvas = Color.FromArgb(254, 252, 254);
+    internal static readonly Color Sidebar = Color.FromArgb(235, 238, 249);
     internal static readonly Color Border = Color.FromArgb(218, 218, 237);
     internal static readonly Color Ink = Color.FromArgb(26, 28, 52);
     internal static readonly Color Muted = Color.FromArgb(92, 96, 123);
-    internal static readonly Color Accent = Color.FromArgb(108, 99, 217);
-    internal static readonly Color AccentHover = Color.FromArgb(94, 86, 202);
-    internal static readonly Color AccentPressed = Color.FromArgb(79, 72, 183);
-    internal static readonly Color Selection = Color.FromArgb(215, 212, 249);
-    internal static readonly Color Bubble = Color.FromArgb(225, 217, 251);
+    internal static readonly Color Accent = Color.FromArgb(109, 117, 231);
+    internal static readonly Color AccentHover = Color.FromArgb(95, 103, 218);
+    internal static readonly Color AccentPressed = Color.FromArgb(83, 90, 198);
+    internal static readonly Color Selection = Color.FromArgb(216, 215, 249);
+    internal static readonly Color Bubble = Color.FromArgb(226, 219, 253);
     internal static readonly Color Tile = Color.FromArgb(237, 234, 252);
     internal static readonly Color Green = Color.FromArgb(45, 135, 68);
     internal static readonly Color Error = Color.FromArgb(177, 56, 68);

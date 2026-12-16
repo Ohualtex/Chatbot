@@ -9,10 +9,10 @@ internal sealed class ChatForm : Form
     private readonly CancellationTokenSource lifetime = new();
     private readonly List<ChatConversation> conversations = [];
     private readonly HashSet<string> installedModels = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Font uiFont = new("Segoe UI", 12f);
+    private readonly Font uiFont = new("Segoe UI", 13f);
     private readonly Font brandFont = new("Segoe UI", 19f, FontStyle.Bold);
     private readonly Font messageFont = new("Segoe UI", 13.5f);
-    private readonly Font smallFont = new("Segoe UI", 10f);
+    private readonly Font smallFont = new("Segoe UI", 11f);
     private readonly BufferedFlowPanel chatList = new() { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Sidebar, Margin = Padding.Empty };
     private readonly BufferedScrollPanel transcript = new() { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Canvas, Margin = Padding.Empty, Padding = new Padding(2, 23, 2, 8) };
     private readonly ComboBox modelPicker = new() { DropDownStyle = ComboBoxStyle.DropDownList, DrawMode = DrawMode.OwnerDrawFixed, FlatStyle = FlatStyle.Flat, Width = 230, ItemHeight = 26, BackColor = Color.White, ForeColor = Theme.Ink, Margin = new Padding(8, 3, 12, 3) };
@@ -75,25 +75,25 @@ internal sealed class ChatForm : Form
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var sidebar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, BackColor = Theme.Sidebar, Padding = new Padding(18, 16, 18, 14), Margin = Padding.Empty };
+        var sidebar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, BackColor = Theme.Sidebar, Padding = new Padding(9, 25, 9, 14), Margin = Padding.Empty };
         sidebar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
-        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
+        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
+        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
         sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
-        var brand = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.Sidebar, Margin = Padding.Empty };
+        var brand = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.Sidebar, Margin = new Padding(8, 0, 8, 0) };
         brand.Controls.Add(new GlyphView { Glyph = Glyph.Spark, ForeColor = Theme.Accent, Surface = Theme.Sidebar, BackColor = Theme.Sidebar, Width = 39, Height = 42, IconPadding = 2, Margin = new Padding(0, 3, 6, 0) });
         brand.Controls.Add(new Label { Text = "Chatbot", Font = brandFont, AutoSize = true, ForeColor = Theme.Ink, Margin = new Padding(0, 7, 0, 0) });
-        var newChat = new ChatButton("New chat", Glyph.Plus, primary: true) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 14) };
+        var newChat = new ChatButton("New chat", Glyph.Plus, primary: true) { Dock = DockStyle.Fill, Margin = new Padding(9, 0, 9, 24) };
         newChat.Click += (_, _) => StartConversation();
-        var settings = new ChatButton("Settings", Glyph.Gear) { Dock = DockStyle.Fill, AlignLeft = true, Margin = Padding.Empty };
+        var settings = new ChatButton("Settings", Glyph.Gear) { Dock = DockStyle.Fill, AlignLeft = true, Margin = new Padding(8, 0, 8, 0) };
         settings.Click += (_, _) => ShowConnections();
         sidebar.Controls.Add(brand, 0, 0);
         sidebar.Controls.Add(newChat, 0, 1);
         sidebar.Controls.Add(chatList, 0, 2);
         sidebar.Controls.Add(settings, 0, 3);
 
-        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(22, 14, 22, 14), Margin = Padding.Empty, BackColor = Theme.Canvas };
+        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(22, 27, 22, 14), Margin = Padding.Empty, BackColor = Theme.Canvas };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         body.RowStyles.Add(new RowStyle(SizeType.Absolute, 70));
         body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -101,11 +101,15 @@ internal sealed class ChatForm : Form
         body.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
 
         var header = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = Padding.Empty, Padding = new Padding(0, 3, 0, 0) };
-        var badge = new RoundedSurface { Width = 174, Height = 42, Surface = Color.FromArgb(228, 237, 252), BackColor = Theme.Canvas, CornerRadius = 19, Margin = new Padding(0, 0, 8, 0) };
-        badge.Controls.Add(new GlyphView { Glyph = Glyph.Llama, Surface = badge.Surface, BackColor = badge.Surface, ForeColor = Theme.Ink, IconPadding = 1, Bounds = new Rectangle(8, 4, 32, 34) });
-        badge.Controls.Add(new Label { Text = "Ollama • Local", AutoSize = true, BackColor = badge.Surface, ForeColor = Theme.Ink, Location = new Point(43, 10) });
+        var badge = new RoundedSurface { Width = 200, Height = 45, Surface = Color.FromArgb(228, 238, 254), BackColor = Theme.Canvas, CornerRadius = 20, Margin = Padding.Empty };
+        badge.Controls.Add(new GlyphView { Glyph = Glyph.Llama, Surface = badge.Surface, BackColor = badge.Surface, ForeColor = Theme.Ink, IconPadding = 1, Bounds = new Rectangle(10, 5, 33, 34) });
+        badge.Controls.Add(new Label { Text = "Ollama • Local", AutoSize = true, BackColor = badge.Surface, ForeColor = Theme.Ink, Location = new Point(49, 10) });
         header.Controls.Add(badge);
-        var modelSurface = new RoundedSurface { Width = 242, Height = 42, Surface = Color.White, Outline = Theme.Border, BackColor = Theme.Canvas, CornerRadius = 9, Margin = new Padding(6, 0, 10, 0), Padding = new Padding(4, 5, 4, 4) };
+        Panel MakeSeparator() => new() { BackColor = Color.FromArgb(159, 159, 181), Width = 1, Height = 25, Margin = new Padding(18, 10, 18, 0) };
+        var providerDivider = MakeSeparator();
+        var modelDivider = MakeSeparator();
+        header.Controls.Add(providerDivider);
+        var modelSurface = new RoundedSurface { Width = 234, Height = 42, Surface = Color.White, Outline = Theme.Border, BackColor = Theme.Canvas, CornerRadius = 9, Margin = new Padding(0, 2, 0, 0), Padding = new Padding(4, 5, 4, 4) };
         modelPicker.Dock = DockStyle.Fill;
         modelPicker.Margin = Padding.Empty;
         modelSurface.Controls.Add(modelPicker);
@@ -128,13 +132,26 @@ internal sealed class ChatForm : Form
         };
         PositionArrow();
         header.Controls.Add(modelSurface);
+        header.Controls.Add(modelDivider);
         header.Controls.Add(connection);
         void FitHeader()
         {
-            int available = header.ClientSize.Width - badge.Width - badge.Margin.Horizontal - modelSurface.Margin.Horizontal -
-                connection.GetPreferredSize(Size.Empty).Width - connection.Margin.Horizontal - header.Padding.Horizontal;
-            int preferred = Math.Clamp(available, LogicalToDeviceUnits(100), LogicalToDeviceUnits(242));
+            // Full-width headers carry the reference dividers; compact windows keep every control visible.
+            int width = Math.Max(0, header.ClientSize.Width - header.Padding.Horizontal);
+            int statusWidth = connection.GetPreferredSize(Size.Empty).Width;
+            int fullDividers = providerDivider.Width + providerDivider.Margin.Horizontal + modelDivider.Width + modelDivider.Margin.Horizontal;
+            bool spacious = width >= LogicalToDeviceUnits(200 + 234 + 12) + statusWidth + fullDividers;
+            header.SuspendLayout();
+            providerDivider.Visible = modelDivider.Visible = spacious;
+            badge.Width = LogicalToDeviceUnits(spacious ? 200 : 182);
+            badge.Margin = spacious ? Padding.Empty : new Padding(0, 0, LogicalToDeviceUnits(7), 0);
+            modelSurface.Margin = new Padding(0, LogicalToDeviceUnits(2), spacious ? 0 : LogicalToDeviceUnits(7), 0);
+            connection.Margin = new Padding(LogicalToDeviceUnits(5), LogicalToDeviceUnits(12), 0, 0);
+            int available = width - badge.Width - badge.Margin.Horizontal - modelSurface.Margin.Horizontal -
+                statusWidth - connection.Margin.Horizontal - (spacious ? fullDividers : 0);
+            int preferred = Math.Clamp(available, LogicalToDeviceUnits(78), LogicalToDeviceUnits(234));
             if (modelSurface.Width != preferred) modelSurface.Width = preferred;
+            header.ResumeLayout(true);
         }
         header.ClientSizeChanged += (_, _) => FitHeader();
         connection.TextChanged += (_, _) => FitHeader();
@@ -198,7 +215,7 @@ internal sealed class ChatForm : Form
         DisposeChildren(chatList);
         foreach (var chat in conversations)
         {
-            var button = new ChatButton(chat.Title, Glyph.Chat) { AlignLeft = true, Surface = ReferenceEquals(chat, current) ? Theme.Selection : Theme.Sidebar, Margin = new Padding(0, 0, 0, 5) };
+            var button = new ChatButton(chat.Title, Glyph.Chat) { AlignLeft = true, Surface = ReferenceEquals(chat, current) ? Theme.Selection : Theme.Sidebar, Height = 44, Margin = new Padding(0, 0, 0, 8) };
             button.Click += (_, _) => SelectConversation(chat);
             chatList.Controls.Add(button);
         }
