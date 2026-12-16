@@ -11,8 +11,8 @@ internal sealed class MessageRow : Panel
     {
         this.fromUser = fromUser;
         BackColor = Theme.Canvas;
-        Margin = new Padding(0, 0, 0, 18);
-        bubble = new RoundedSurface { Surface = fromUser ? Theme.Bubble : Theme.Canvas, BackColor = Theme.Canvas, CornerRadius = 15 };
+        Margin = new Padding(0, 0, 0, fromUser ? 30 : 23);
+        bubble = new RoundedSurface { Surface = fromUser ? Theme.Bubble : Theme.Canvas, BackColor = Theme.Canvas, CornerRadius = 17 };
         message = new Label
         {
             Text = text,
@@ -28,7 +28,7 @@ internal sealed class MessageRow : Panel
             ForeColor = fromUser ? Theme.Ink : Theme.Accent,
             BackColor = Theme.Canvas,
             Surface = Theme.Tile,
-            IconPadding = fromUser ? 7 : 4,
+            IconPadding = fromUser ? 6 : 7,
             CornerRadius = 10
         };
         bubble.Controls.Add(message);
@@ -41,24 +41,27 @@ internal sealed class MessageRow : Panel
         if (width <= 0) return;
         SuspendLayout();
         Width = width;
-        int avatarSize = LogicalToDeviceUnits(42);
-        int gap = LogicalToDeviceUnits(12);
-        int padding = LogicalToDeviceUnits(fromUser ? 14 : 3);
-        int limit = Math.Max(60, Math.Min(width - avatarSize - gap, fromUser ? (int)(width * .80) : width - avatarSize - gap));
-        int textWidth = Math.Max(30, limit - padding * 2);
-        Size measured = TextRenderer.MeasureText(message.Text, message.Font, new Size(textWidth, int.MaxValue),
-            TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix);
-        int actual = fromUser ? Math.Min(limit, Math.Max(75, measured.Width + padding * 2 + 6)) : limit;
-        int contentWidth = Math.Max(20, actual - padding * 2);
-        Size content = TextRenderer.MeasureText(message.Text, message.Font, new Size(contentWidth, int.MaxValue),
-            TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix);
+        int avatarSize = LogicalToDeviceUnits(fromUser ? 38 : 48);
+        int gap = LogicalToDeviceUnits(fromUser ? 14 : 20);
+        int horizontalPadding = LogicalToDeviceUnits(fromUser ? 18 : 3);
+        int verticalPadding = LogicalToDeviceUnits(fromUser ? 16 : 4);
+        int available = width - avatarSize - gap;
+        int limit = Math.Max(60, Math.Min(available, fromUser ? (int)(width * .80) : LogicalToDeviceUnits(790)));
+        int textWidth = Math.Max(30, limit - horizontalPadding * 2);
+        const TextFormatFlags flags = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix;
+        Size measured = TextRenderer.MeasureText(message.Text, message.Font, new Size(textWidth, int.MaxValue), flags);
+        int actual = fromUser ? Math.Min(limit, Math.Max(LogicalToDeviceUnits(75), measured.Width + horizontalPadding * 2 + 6)) : limit;
+        int contentWidth = Math.Max(20, actual - horizontalPadding * 2);
+        Size content = TextRenderer.MeasureText(message.Text, message.Font, new Size(contentWidth, int.MaxValue), flags);
         int contentHeight = Math.Max(message.Font.Height + 5, content.Height + 5);
-        int height = contentHeight + padding * 2;
+        int height = contentHeight + verticalPadding * 2;
         int x = fromUser ? width - avatarSize - gap - actual : avatarSize + gap;
         bubble.Bounds = new Rectangle(Math.Max(0, x), 0, actual, height);
-        message.Bounds = new Rectangle(padding, padding, contentWidth, contentHeight);
-        avatar.Bounds = new Rectangle(fromUser ? width - avatarSize : 0, 3, avatarSize, avatarSize);
-        Height = Math.Max(height, avatarSize + 3);
+        message.Bounds = new Rectangle(horizontalPadding, verticalPadding, contentWidth, contentHeight);
+        // Short user messages center the avatar; long ones align it with the first text line.
+        int avatarY = fromUser ? Math.Clamp((height - avatarSize) / 2, 0, LogicalToDeviceUnits(13)) : LogicalToDeviceUnits(1);
+        avatar.Bounds = new Rectangle(fromUser ? width - avatarSize : 0, avatarY, avatarSize, avatarSize);
+        Height = Math.Max(height, avatarSize + avatarY);
         ResumeLayout();
     }
 }

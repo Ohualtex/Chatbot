@@ -11,10 +11,10 @@ internal sealed class ChatForm : Form
     private readonly HashSet<string> installedModels = new(StringComparer.OrdinalIgnoreCase);
     private readonly Font uiFont = new("Segoe UI", 13f);
     private readonly Font brandFont = new("Segoe UI", 19f, FontStyle.Bold);
-    private readonly Font messageFont = new("Segoe UI", 13.5f);
+    private readonly Font messageFont = new("Segoe UI", 15.5f);
     private readonly Font smallFont = new("Segoe UI", 11f);
     private readonly BufferedFlowPanel chatList = new() { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Sidebar, Margin = Padding.Empty };
-    private readonly BufferedScrollPanel transcript = new() { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Canvas, Margin = Padding.Empty, Padding = new Padding(2, 23, 2, 8) };
+    private readonly BufferedScrollPanel transcript = new() { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Canvas, Margin = Padding.Empty, Padding = new Padding(13, 27, 2, 8) };
     private readonly ComboBox modelPicker = new() { DropDownStyle = ComboBoxStyle.DropDownList, DrawMode = DrawMode.OwnerDrawFixed, FlatStyle = FlatStyle.Flat, Width = 230, ItemHeight = 26, BackColor = Color.White, ForeColor = Theme.Ink, Margin = new Padding(8, 3, 12, 3) };
     private readonly Label connection = new() { Text = "● Checking…", AutoSize = true, ForeColor = Theme.Muted, Anchor = AnchorStyles.Left, Margin = new Padding(8, 10, 0, 0) };
     private readonly Label footer = new() { Text = "Local model • Messages stay on this device", Dock = DockStyle.Fill, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Margin = new Padding(5, 0, 0, 0) };
@@ -270,7 +270,7 @@ internal sealed class ChatForm : Form
         resizingRows = true;
         try
         {
-            int width = Math.Max(80, transcript.ClientSize.Width - transcript.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - 2);
+            int width = Math.Max(80, transcript.ClientSize.Width - transcript.Padding.Horizontal - 2);
             int offset = transcript.AutoScrollPosition.Y;
             int y = transcript.Padding.Top;
             foreach (var row in transcript.Controls.OfType<MessageRow>())
