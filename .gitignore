@@ -1,0 +1,9 @@
+bin/
+obj/
+.vs/
+*.user
+artifacts/
+data/
+.env
+.env.*
+!.env.example
