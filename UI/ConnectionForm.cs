@@ -5,15 +5,15 @@ namespace Chatbot.UI;
 internal sealed class ConnectionForm : ThemedForm
 {
     private readonly ComboBox provider = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Top, AccessibleName = "Provider" };
-    private readonly TextBox modelInput = new() { Dock = DockStyle.Top, MaxLength = 128, AccessibleName = "OpenAI model ID" };
-    private readonly TextBox keyInput = new() { Dock = DockStyle.Top, MaxLength = 512, UseSystemPasswordChar = true, AccessibleName = "OpenAI API key" };
+    private readonly TextBox modelInput = new() { Dock = DockStyle.Top, MaxLength = 128, AccessibleName = "Cloud model ID" };
+    private readonly TextBox keyInput = new() { Dock = DockStyle.Top, MaxLength = 512, UseSystemPasswordChar = true, AccessibleName = "Cloud API key" };
 
-    internal ChatProvider Provider => provider.SelectedIndex == 1 ? ChatProvider.OpenAi : ChatProvider.Ollama;
-    internal string OpenAiModel => modelInput.Text.Trim();
+    internal ChatProvider Provider => (provider.SelectedItem as ProviderChoice)?.Provider ?? ChatProvider.Ollama;
+    internal string CloudModel => modelInput.Text.Trim();
     internal string ApiKey => keyInput.Text.Trim();
 
-    internal ConnectionForm(ChatProvider selectedProvider, string localModel, string localState, string openAiModel,
-        string? apiKey, Func<Task> refresh, Func<string> getState)
+    internal ConnectionForm(ChatProvider selectedProvider, string localModel, string localState,
+        Func<ChatProvider, CloudSettings> getCloudSettings, Func<Task> refresh, Func<string> getState)
     {
         Text = "Settings";
         StartPosition = FormStartPosition.CenterParent;
@@ -31,7 +31,8 @@ internal sealed class ConnectionForm : ThemedForm
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
         root.Controls.Add(new Label { Text = "Chat provider", AutoSize = true }, 0, 0);
-        provider.Items.AddRange(["Ollama • Local", "OpenAI • Cloud"]);
+        var providers = new[] { ChatProvider.Ollama, ChatProvider.OpenAi, ChatProvider.Anthropic };
+        foreach (var item in providers) provider.Items.Add(new ProviderChoice(item));
         root.Controls.Add(provider, 0, 1);
 
         var details = new Panel { Dock = DockStyle.Fill };
@@ -53,18 +54,12 @@ internal sealed class ConnectionForm : ThemedForm
         local.Controls.Add(refreshButton, 0, 3);
 
         var cloud = CreateDetails(31, 41, 31, 41, 82);
-        modelInput.Text = openAiModel;
-        keyInput.Text = apiKey ?? "";
         cloud.Controls.Add(new Label { Text = "Model ID", AutoSize = true }, 0, 0);
         cloud.Controls.Add(modelInput, 0, 1);
         cloud.Controls.Add(new Label { Text = "API key", AutoSize = true }, 0, 2);
         cloud.Controls.Add(keyInput, 0, 3);
-        cloud.Controls.Add(new Label
-        {
-            Text = "Messages and conversation context are sent to OpenAI. API usage may incur charges. The key is kept for this session.",
-            Dock = DockStyle.Fill,
-            ForeColor = Theme.Muted
-        }, 0, 4);
+        var disclosure = new Label { Dock = DockStyle.Fill, ForeColor = Theme.Muted };
+        cloud.Controls.Add(disclosure, 0, 4);
         details.Controls.Add(local);
         details.Controls.Add(cloud);
         root.Controls.Add(details, 0, 2);
@@ -81,17 +76,37 @@ internal sealed class ConnectionForm : ThemedForm
 
         void UpdateFields()
         {
-            bool useCloud = Provider == ChatProvider.OpenAi;
+            bool useCloud = Provider != ChatProvider.Ollama;
             cloud.Visible = useCloud;
             local.Visible = !useCloud;
-            apply.Enabled = !useCloud || (OpenAiModel.Length > 0 && ApiKey.Length > 0 && ApiKey.All(c => c is >= '!' and <= '~'));
+            apply.Enabled = !useCloud || (CloudModel.Length > 0 && ApiKey.Length > 0 && ApiKey.All(c => c is >= '!' and <= '~'));
         }
 
-        provider.SelectedIndexChanged += (_, _) => UpdateFields();
+        provider.SelectedIndexChanged += (_, _) =>
+        {
+            if (Provider == ChatProvider.Ollama)
+            {
+                modelInput.Clear();
+                keyInput.Clear();
+            }
+            else
+            {
+                var saved = getCloudSettings(Provider);
+                modelInput.Text = saved.Model;
+                keyInput.Text = saved.ApiKey ?? "";
+                disclosure.Text = $"Messages and conversation context are sent to {Provider.DisplayName()}. API usage may incur charges. The key is kept for this session.";
+            }
+            UpdateFields();
+        };
         modelInput.TextChanged += (_, _) => UpdateFields();
         keyInput.TextChanged += (_, _) => UpdateFields();
-        provider.SelectedIndex = selectedProvider == ChatProvider.OpenAi ? 1 : 0;
+        provider.SelectedIndex = Array.IndexOf(providers, selectedProvider);
         Controls.Add(root);
+    }
+
+    private sealed record ProviderChoice(ChatProvider Provider)
+    {
+        public override string ToString() => $"{Provider.DisplayName()} • {(Provider == ChatProvider.Ollama ? "Local" : "Cloud")}";
     }
 
     private static TableLayoutPanel CreateDetails(params int[] heights)

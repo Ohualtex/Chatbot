@@ -13,7 +13,7 @@ internal static class Program
         using var cloudClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(3) };
         using Stream iconStream = typeof(Program).Assembly.GetManifestResourceStream("Chatbot.AppIcon")!;
         using var icon = new Icon(iconStream);
-        using var form = new ChatForm(new ChatService(client), new OpenAiService(cloudClient)) { Icon = icon };
+        using var form = new ChatForm(new ChatService(client), new OpenAiService(cloudClient), new AnthropicService(cloudClient)) { Icon = icon };
         Application.Run(form);
     }
 }

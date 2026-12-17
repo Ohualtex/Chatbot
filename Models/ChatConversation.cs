@@ -7,9 +7,26 @@ internal sealed class ChatTurn(string prompt)
     internal string Prompt { get; } = prompt;
     internal string? Reply { get; set; }
     internal string? Error { get; set; }
+    internal bool ReplyTruncated { get; set; }
 }
 
-internal enum ChatProvider { Ollama, OpenAi }
+internal enum ChatProvider { Ollama, OpenAi, Anthropic }
+
+internal static class ChatProviderNames
+{
+    internal static string DisplayName(this ChatProvider provider) => provider switch
+    {
+        ChatProvider.OpenAi => "OpenAI",
+        ChatProvider.Anthropic => "Anthropic",
+        _ => "Ollama"
+    };
+}
+
+internal sealed class CloudSettings(string model, string? apiKey = null)
+{
+    internal string Model { get; } = model;
+    internal string? ApiKey { get; } = apiKey;
+}
 
 internal sealed class ChatConversation(ChatProvider provider, string model)
 {

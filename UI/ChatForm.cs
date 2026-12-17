@@ -7,6 +7,7 @@ internal sealed class ChatForm : ThemedForm
 {
     private readonly ChatService service;
     private readonly OpenAiService openAi;
+    private readonly AnthropicService anthropic;
     private static readonly Color ProviderSurface = Color.FromArgb(228, 238, 254);
     private readonly GlyphView providerIcon = new() { Glyph = Glyph.Llama, Surface = ProviderSurface, BackColor = ProviderSurface, ForeColor = Theme.Ink, IconPadding = 1, Bounds = new Rectangle(10, 5, 33, 34) };
     private readonly Label providerLabel = new() { Text = "Ollama • Local", AutoSize = true, BackColor = ProviderSurface, ForeColor = Theme.Ink, Location = new Point(49, 10) };
@@ -20,7 +21,7 @@ internal sealed class ChatForm : ThemedForm
     private readonly BufferedFlowPanel chatList = new() { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Sidebar, Margin = Padding.Empty };
     private readonly BufferedScrollPanel transcript = new() { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Canvas, Margin = Padding.Empty, Padding = new Padding(13, 27, 2, 8) };
     private readonly ComboBox modelPicker = new() { DropDownStyle = ComboBoxStyle.DropDownList, DrawMode = DrawMode.OwnerDrawFixed, FlatStyle = FlatStyle.Flat, Width = 230, ItemHeight = 26, BackColor = Color.White, ForeColor = Theme.Ink, Margin = new Padding(8, 3, 12, 3) };
-    private readonly Label cloudModelDisplay = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, BackColor = Color.White, ForeColor = Theme.Ink, Padding = new Padding(8, 0, 0, 0), Visible = false, AutoEllipsis = true, AccessibleName = "OpenAI model" };
+    private readonly Label cloudModelDisplay = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, BackColor = Color.White, ForeColor = Theme.Ink, Padding = new Padding(8, 0, 0, 0), Visible = false, AutoEllipsis = true, AccessibleName = "Cloud model" };
     private readonly Label connection = new() { Text = "● Checking…", AutoSize = true, ForeColor = Theme.Muted, Anchor = AnchorStyles.Left, Margin = new Padding(8, 10, 0, 0) };
     private readonly Label footer = new() { Text = "Local model • Messages stay on this device", Dock = DockStyle.Fill, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Margin = new Padding(5, 0, 0, 0) };
     private readonly TextBox input = new() { Multiline = true, AcceptsReturn = true, BorderStyle = BorderStyle.None, BackColor = Theme.Canvas, ForeColor = Theme.Ink, Dock = DockStyle.Fill, ScrollBars = ScrollBars.None, Margin = Padding.Empty, AccessibleName = "Message" };
@@ -30,8 +31,11 @@ internal sealed class ChatForm : ThemedForm
     private readonly ToolTip tooltips = new();
     private ChatConversation current = new(ChatProvider.Ollama, ChatService.DefaultModel);
     private string lastLocalModel = ChatService.DefaultModel;
-    private string lastCloudModel = OpenAiService.DefaultModel;
-    private string? openAiKey;
+    private readonly Dictionary<ChatProvider, CloudSettings> cloudSettings = new()
+    {
+        [ChatProvider.OpenAi] = new CloudSettings(OpenAiService.DefaultModel),
+        [ChatProvider.Anthropic] = new CloudSettings(AnthropicService.DefaultModel)
+    };
     private bool updatingModels;
     private CancellationTokenSource? pending;
     private bool online;
@@ -41,10 +45,11 @@ internal sealed class ChatForm : ThemedForm
     private bool closing;
     private bool resourcesDisposed;
 
-    internal ChatForm(ChatService service, OpenAiService openAi)
+    internal ChatForm(ChatService service, OpenAiService openAi, AnthropicService anthropic)
     {
         this.service = service;
         this.openAi = openAi;
+        this.anthropic = anthropic;
         Text = "Chatbot";
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -159,7 +164,7 @@ internal sealed class ChatForm : ThemedForm
             bool spacious = width >= LogicalToDeviceUnits(200 + 234 + 12) + statusWidth + fullDividers;
             header.SuspendLayout();
             providerDivider.Visible = modelDivider.Visible = spacious;
-            badge.Width = LogicalToDeviceUnits(spacious ? 200 : 182);
+            badge.Width = LogicalToDeviceUnits(spacious || current.Provider == ChatProvider.Anthropic ? 200 : 182);
             badge.Margin = spacious ? Padding.Empty : new Padding(0, 0, LogicalToDeviceUnits(7), 0);
             modelSurface.Margin = new Padding(0, LogicalToDeviceUnits(2), spacious ? 0 : LogicalToDeviceUnits(7), 0);
             connection.Margin = new Padding(LogicalToDeviceUnits(5), LogicalToDeviceUnits(12), 0, 0);
@@ -171,6 +176,7 @@ internal sealed class ChatForm : ThemedForm
         }
         header.ClientSizeChanged += (_, _) => FitHeader();
         connection.TextChanged += (_, _) => FitHeader();
+        providerLabel.TextChanged += (_, _) => FitHeader();
 
         var composer = new RoundedSurface { Dock = DockStyle.Fill, Surface = Theme.Canvas, Outline = Theme.Accent, BackColor = Theme.Canvas, Padding = new Padding(12, 10, 9, 9), CornerRadius = 15, Margin = new Padding(0, 0, 0, 2) };
         var composerLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = Padding.Empty, BackColor = Theme.Canvas };
@@ -266,7 +272,9 @@ internal sealed class ChatForm : ThemedForm
         foreach (var turn in current.Turns)
         {
             transcript.Controls.Add(new MessageRow(turn.Prompt, fromUser: true) { Font = messageFont });
-            transcript.Controls.Add(new MessageRow(turn.Reply ?? turn.Error ?? "Thinking…", fromUser: false, error: turn.Error is not null, formatted: turn.Reply is not null) { Font = messageFont });
+            string reply = turn.Reply ?? turn.Error ?? "Thinking…";
+            if (turn.ReplyTruncated) reply += "\n\n[Response reached the output limit.]";
+            transcript.Controls.Add(new MessageRow(reply, fromUser: false, error: turn.Error is not null, formatted: turn.Reply is not null) { Font = messageFont });
         }
         ResizeRows();
         transcript.ResumeLayout(true);
@@ -313,7 +321,9 @@ internal sealed class ChatForm : ThemedForm
         for (int i = parent.Controls.Count - 1; i >= 0; i--) parent.Controls[i].Dispose();
     }
 
-    private bool UsesOpenAi => current.Provider == ChatProvider.OpenAi;
+    private bool UsesCloud => current.Provider != ChatProvider.Ollama;
+
+    private string? CloudKey(ChatProvider provider) => cloudSettings.GetValueOrDefault(provider)?.ApiKey;
 
     private void RefreshModelPicker()
     {
@@ -321,7 +331,7 @@ internal sealed class ChatForm : ThemedForm
         modelPicker.BeginUpdate();
         try
         {
-            var models = UsesOpenAi
+            var models = UsesCloud
                 ? new[] { current.Model }
                 : new[] { ChatService.DefaultModel }.Concat(installedModels).Append(current.Model).Distinct(StringComparer.OrdinalIgnoreCase);
             modelPicker.Items.Clear();
@@ -350,7 +360,7 @@ internal sealed class ChatForm : ThemedForm
             online = true;
             installedModels.Clear();
             foreach (string model in models) installedModels.Add(model);
-            if (!UsesOpenAi) RefreshModelPicker();
+            if (!UsesCloud) RefreshModelPicker();
         }
         catch (Exception error) when (error is HttpRequestException or ChatServiceException or OperationCanceledException)
         {
@@ -369,18 +379,20 @@ internal sealed class ChatForm : ThemedForm
 
     private void UpdateConnectionStatus()
     {
-        providerLabel.Text = UsesOpenAi ? "OpenAI • Cloud" : "Ollama • Local";
-        providerIcon.Glyph = UsesOpenAi ? Glyph.Spark : Glyph.Llama;
+        string providerName = current.Provider.DisplayName();
+        providerLabel.Text = $"{providerName} • {(UsesCloud ? "Cloud" : "Local")}";
+        providerIcon.Glyph = UsesCloud ? Glyph.Spark : Glyph.Llama;
         providerIcon.Invalidate();
-        cloudModelDisplay.Text = UsesOpenAi ? current.Model : "";
-        cloudModelDisplay.Visible = UsesOpenAi;
-        modelPicker.Visible = !UsesOpenAi;
-        modelPicker.Enabled = !UsesOpenAi && pending is null && !checking;
-        if (UsesOpenAi)
+        cloudModelDisplay.Text = UsesCloud ? current.Model : "";
+        cloudModelDisplay.Visible = UsesCloud;
+        modelPicker.Visible = !UsesCloud;
+        modelPicker.Enabled = !UsesCloud && pending is null && !checking;
+        if (UsesCloud)
         {
-            connection.Text = openAiKey is null ? "● Key missing" : "● Key set";
-            connection.ForeColor = openAiKey is null ? Theme.Error : Theme.Muted;
-            tooltips.SetToolTip(connection, "Manage the OpenAI key and model in Settings.");
+            bool hasKey = CloudKey(current.Provider) is not null;
+            connection.Text = hasKey ? "● Key set" : "● Key missing";
+            connection.ForeColor = hasKey ? Theme.Muted : Theme.Error;
+            tooltips.SetToolTip(connection, $"Manage the {providerName} key and model in Settings.");
             return;
         }
 
@@ -395,8 +407,8 @@ internal sealed class ChatForm : ThemedForm
         string prompt = input.Text.Trim();
         if (pending is not null || string.IsNullOrWhiteSpace(prompt) || closing) return;
         var owner = current;
-        bool cloud = owner.Provider == ChatProvider.OpenAi;
-        string? apiKey = openAiKey;
+        bool cloud = owner.Provider != ChatProvider.Ollama;
+        string? apiKey = CloudKey(owner.Provider);
         if (cloud && apiKey is null) return;
         var turn = new ChatTurn(prompt);
         owner.Turns.Add(turn);
@@ -410,13 +422,19 @@ internal sealed class ChatForm : ThemedForm
         try
         {
             var context = owner.ContextFor(turn);
-            if (cloud)
-                turn.Reply = await openAi.SendAsync(apiKey!, model, context, request.Token);
-            else
+            switch (owner.Provider)
             {
-                turn.Reply = await service.SendAsync(model, context, request.Token);
-                online = true;
-                installedModels.Add(model);
+                case ChatProvider.OpenAi:
+                    turn.Reply = await openAi.SendAsync(apiKey!, model, context, request.Token);
+                    break;
+                case ChatProvider.Anthropic:
+                    (turn.Reply, turn.ReplyTruncated) = await anthropic.SendAsync(apiKey!, model, context, request.Token);
+                    break;
+                default:
+                    turn.Reply = await service.SendAsync(model, context, request.Token);
+                    online = true;
+                    installedModels.Add(model);
+                    break;
             }
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { turn.Error = "Response stopped."; }
@@ -424,7 +442,7 @@ internal sealed class ChatForm : ThemedForm
         catch (HttpRequestException)
         {
             if (!cloud) online = false;
-            turn.Error = cloud ? "Couldn't connect to OpenAI. Check your internet connection and try again."
+            turn.Error = cloud ? $"Couldn't connect to {owner.Provider.DisplayName()}. Check your internet connection and try again."
                 : "Couldn't connect to Ollama. Make sure it is running and try again.";
         }
         catch (ChatServiceException error) { turn.Error = error.Message; }
@@ -444,10 +462,10 @@ internal sealed class ChatForm : ThemedForm
     private void RefreshInput()
     {
         hint.Visible = input.TextLength == 0 && !input.Focused;
-        send.Enabled = pending is null && (!UsesOpenAi || openAiKey is not null) && !string.IsNullOrWhiteSpace(input.Text);
+        send.Enabled = pending is null && (!UsesCloud || CloudKey(current.Provider) is not null) && !string.IsNullOrWhiteSpace(input.Text);
         stop.Enabled = pending is not null;
-        modelPicker.Enabled = !UsesOpenAi && pending is null && !checking;
-        footer.Text = UsesOpenAi ? "Cloud model • Messages are sent to OpenAI"
+        modelPicker.Enabled = !UsesCloud && pending is null && !checking;
+        footer.Text = UsesCloud ? $"Cloud model • Messages are sent to {current.Provider.DisplayName()}"
             : pending is null ? "Local model • Messages stay on this device" : "Generating a response…";
     }
 
@@ -460,23 +478,27 @@ internal sealed class ChatForm : ThemedForm
 
     private void ShowConnections()
     {
-        string localModel = UsesOpenAi ? lastLocalModel : current.Model;
-        string cloudModel = UsesOpenAi ? current.Model : lastCloudModel;
-        using var dialog = new ConnectionForm(current.Provider, localModel, LocalStatus(localModel), cloudModel, openAiKey,
+        string localModel = UsesCloud ? lastLocalModel : current.Model;
+        CloudSettings GetCloudSettings(ChatProvider provider)
+        {
+            var saved = cloudSettings[provider];
+            return provider == current.Provider ? new CloudSettings(current.Model, saved.ApiKey) : saved;
+        }
+
+        using var dialog = new ConnectionForm(current.Provider, localModel, LocalStatus(localModel), GetCloudSettings,
             RefreshConnectionAsync, () => LocalStatus(localModel))
         { Font = uiFont };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
-        if (dialog.Provider == ChatProvider.OpenAi)
+        if (dialog.Provider != ChatProvider.Ollama)
         {
-            bool keyChanged = !string.Equals(openAiKey, dialog.ApiKey, StringComparison.Ordinal);
-            openAiKey = dialog.ApiKey;
-            lastCloudModel = dialog.OpenAiModel;
-            // Starting a clean conversation keeps local context off the cloud endpoint.
-            if (!UsesOpenAi || keyChanged || current.Model != lastCloudModel)
-                StartConversation(ChatProvider.OpenAi, lastCloudModel);
+            bool keyChanged = !string.Equals(CloudKey(dialog.Provider), dialog.ApiKey, StringComparison.Ordinal);
+            cloudSettings[dialog.Provider] = new CloudSettings(dialog.CloudModel, dialog.ApiKey);
+            // Each provider starts with a clean conversation when selected from Settings.
+            if (dialog.Provider != current.Provider || keyChanged || current.Model != dialog.CloudModel)
+                StartConversation(dialog.Provider, dialog.CloudModel);
         }
-        else if (UsesOpenAi)
+        else if (UsesCloud)
         {
             StartConversation(ChatProvider.Ollama, lastLocalModel);
         }
