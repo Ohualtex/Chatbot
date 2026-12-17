@@ -8,6 +8,7 @@ internal sealed class ChatForm : ThemedForm
     private readonly ChatService service;
     private readonly OpenAiService openAi;
     private readonly AnthropicService anthropic;
+    private readonly GeminiService gemini;
     private static readonly Color ProviderSurface = Color.FromArgb(228, 238, 254);
     private readonly GlyphView providerIcon = new() { Glyph = Glyph.Llama, Surface = ProviderSurface, BackColor = ProviderSurface, ForeColor = Theme.Ink, IconPadding = 1, Bounds = new Rectangle(10, 5, 33, 34) };
     private readonly Label providerLabel = new() { Text = "Ollama • Local", AutoSize = true, BackColor = ProviderSurface, ForeColor = Theme.Ink, Location = new Point(49, 10) };
@@ -34,7 +35,8 @@ internal sealed class ChatForm : ThemedForm
     private readonly Dictionary<ChatProvider, CloudSettings> cloudSettings = new()
     {
         [ChatProvider.OpenAi] = new CloudSettings(OpenAiService.DefaultModel),
-        [ChatProvider.Anthropic] = new CloudSettings(AnthropicService.DefaultModel)
+        [ChatProvider.Anthropic] = new CloudSettings(AnthropicService.DefaultModel),
+        [ChatProvider.Gemini] = new CloudSettings(GeminiService.DefaultModel)
     };
     private bool updatingModels;
     private CancellationTokenSource? pending;
@@ -45,11 +47,12 @@ internal sealed class ChatForm : ThemedForm
     private bool closing;
     private bool resourcesDisposed;
 
-    internal ChatForm(ChatService service, OpenAiService openAi, AnthropicService anthropic)
+    internal ChatForm(ChatService service, OpenAiService openAi, AnthropicService anthropic, GeminiService gemini)
     {
         this.service = service;
         this.openAi = openAi;
         this.anthropic = anthropic;
+        this.gemini = gemini;
         Text = "Chatbot";
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -421,17 +424,21 @@ internal sealed class ChatForm : ThemedForm
         RefreshInput();
         try
         {
-            var context = owner.ContextFor(turn);
             switch (owner.Provider)
             {
                 case ChatProvider.OpenAi:
-                    turn.Reply = await openAi.SendAsync(apiKey!, model, context, request.Token);
+                    turn.Reply = await openAi.SendAsync(apiKey!, model, owner.ContextFor(turn), request.Token);
                     break;
                 case ChatProvider.Anthropic:
-                    (turn.Reply, turn.ReplyTruncated) = await anthropic.SendAsync(apiKey!, model, context, request.Token);
+                    (turn.Reply, turn.ReplyTruncated) = await anthropic.SendAsync(apiKey!, model, owner.ContextFor(turn), request.Token);
+                    break;
+                case ChatProvider.Gemini:
+                    var reply = await gemini.SendAsync(apiKey!, model, owner.GeminiHistory, prompt, request.Token);
+                    owner.GeminiHistory.AddRange(reply.Steps);
+                    turn.Reply = reply.Text;
                     break;
                 default:
-                    turn.Reply = await service.SendAsync(model, context, request.Token);
+                    turn.Reply = await service.SendAsync(model, owner.ContextFor(turn), request.Token);
                     online = true;
                     installedModels.Add(model);
                     break;

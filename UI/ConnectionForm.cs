@@ -31,7 +31,7 @@ internal sealed class ConnectionForm : ThemedForm
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
         root.Controls.Add(new Label { Text = "Chat provider", AutoSize = true }, 0, 0);
-        var providers = new[] { ChatProvider.Ollama, ChatProvider.OpenAi, ChatProvider.Anthropic };
+        var providers = new[] { ChatProvider.Ollama, ChatProvider.OpenAi, ChatProvider.Anthropic, ChatProvider.Gemini };
         foreach (var item in providers) provider.Items.Add(new ProviderChoice(item));
         root.Controls.Add(provider, 0, 1);
 

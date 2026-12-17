@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Chatbot.Models;
 
 internal sealed record ChatMessage(string Role, string Content);
@@ -10,7 +12,7 @@ internal sealed class ChatTurn(string prompt)
     internal bool ReplyTruncated { get; set; }
 }
 
-internal enum ChatProvider { Ollama, OpenAi, Anthropic }
+internal enum ChatProvider { Ollama, OpenAi, Anthropic, Gemini }
 
 internal static class ChatProviderNames
 {
@@ -18,6 +20,7 @@ internal static class ChatProviderNames
     {
         ChatProvider.OpenAi => "OpenAI",
         ChatProvider.Anthropic => "Anthropic",
+        ChatProvider.Gemini => "Gemini",
         _ => "Ollama"
     };
 }
@@ -33,6 +36,7 @@ internal sealed class ChatConversation(ChatProvider provider, string model)
     internal ChatProvider Provider { get; } = provider;
     internal string Model { get; set; } = model;
     internal List<ChatTurn> Turns { get; } = [];
+    internal List<JsonElement> GeminiHistory { get; } = [];
     internal string Draft { get; set; } = "";
     internal string Title
     {

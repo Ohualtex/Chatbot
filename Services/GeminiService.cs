@@ -1,0 +1,104 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace Chatbot.Services;
+
+internal sealed class GeminiService(HttpClient client)
+{
+    internal const string DefaultModel = "gemini-3.5-flash-lite";
+    private static readonly Uri Endpoint = new("https://generativelanguage.googleapis.com/v1beta/interactions");
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    internal async Task<(string Text, JsonElement[] Steps)> SendAsync(string apiKey, string model,
+        IReadOnlyList<JsonElement> history, string prompt, CancellationToken cancellationToken)
+    {
+        var userStep = JsonSerializer.SerializeToElement(new
+        {
+            type = "user_input",
+            content = new[] { new { type = "text", text = prompt } }
+        }, Json);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint)
+        {
+            // Replay the original model steps, including metadata required for stateless follow-ups.
+            Content = JsonContent.Create(new { model, store = false, input = history.Append(userStep) }, options: Json)
+        };
+        request.Headers.Add("x-goog-api-key", apiKey);
+        request.Headers.Add("Api-Revision", "2026-05-20");
+
+        using var response = await client.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            throw new ChatServiceException(await ErrorMessageAsync(response, cancellationToken));
+
+        Interaction? interaction;
+        try
+        {
+            interaction = await response.Content.ReadFromJsonAsync<Interaction>(Json, cancellationToken);
+        }
+        catch (JsonException)
+        {
+            throw new ChatServiceException("Gemini returned an unreadable response.");
+        }
+
+        if (interaction?.Status != "completed")
+            throw new ChatServiceException("Gemini did not complete this reply. Try again.");
+
+        var steps = interaction.Steps ?? [];
+        string text = string.Join("\n\n", steps.SelectMany(VisibleText));
+        if (string.IsNullOrWhiteSpace(text))
+            throw new ChatServiceException("Gemini returned an empty reply.");
+
+        return (text, [userStep, .. steps]);
+    }
+
+    private static IEnumerable<string> VisibleText(JsonElement step)
+    {
+        if (!HasType(step, "model_output") || !step.TryGetProperty("content", out var parts) || parts.ValueKind != JsonValueKind.Array)
+            yield break;
+
+        foreach (var part in parts.EnumerateArray())
+        {
+            if (HasType(part, "text") && part.TryGetProperty("text", out var value)
+                && value.ValueKind == JsonValueKind.String && value.GetString() is { } text && !string.IsNullOrWhiteSpace(text))
+                yield return text;
+        }
+    }
+
+    private static bool HasType(JsonElement element, string type) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty("type", out var value)
+        && value.ValueKind == JsonValueKind.String && value.ValueEquals(type);
+
+    private static async Task<string> ErrorMessageAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.StatusCode == HttpStatusCode.BadRequest)
+        {
+            try
+            {
+                var error = await response.Content.ReadFromJsonAsync<ErrorEnvelope>(Json, cancellationToken);
+                if (error?.Error?.Details?.Any(detail => detail?.Reason is "API_KEY_INVALID" or "API_KEY_EXPIRED") == true)
+                    return "Gemini rejected the API key. Check it in Settings.";
+            }
+            catch (JsonException)
+            {
+                // A generic message is safer than displaying the response body.
+            }
+        }
+
+        return response.StatusCode switch
+        {
+            HttpStatusCode.Unauthorized => "Gemini rejected the API key. Check it in Settings.",
+            HttpStatusCode.Forbidden => "Gemini denied access. Check the API key and project permissions.",
+            HttpStatusCode.NotFound => "Gemini could not find this model. Check the model ID and project access.",
+            HttpStatusCode.TooManyRequests => "Gemini reached a rate or quota limit. Check API usage or try again later.",
+            HttpStatusCode.BadRequest => "Gemini rejected the request. Check the model ID or try a shorter conversation.",
+            HttpStatusCode.ServiceUnavailable => "Gemini is temporarily busy. Try again in a moment.",
+            _ => "Gemini could not generate a reply. Try again."
+        };
+    }
+
+    private sealed record Interaction(string? Status, JsonElement[]? Steps);
+    private sealed record ErrorEnvelope(ApiError? Error);
+    private sealed record ApiError(ErrorDetail?[]? Details);
+    private sealed record ErrorDetail(string? Reason);
+}
