@@ -9,8 +9,12 @@ internal sealed class ChatTurn(string prompt)
     internal string? Error { get; set; }
 }
 
-internal sealed class ChatConversation
+internal enum ChatProvider { Ollama, OpenAi }
+
+internal sealed class ChatConversation(ChatProvider provider, string model)
 {
+    internal ChatProvider Provider { get; } = provider;
+    internal string Model { get; set; } = model;
     internal List<ChatTurn> Turns { get; } = [];
     internal string Draft { get; set; } = "";
     internal string Title

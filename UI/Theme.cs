@@ -255,7 +255,7 @@ internal sealed class ChatButton : Button
 internal sealed class GlyphView : Control
 {
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    internal Glyph Glyph { get; init; }
+    internal Glyph Glyph { get; set; }
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal Color Surface { get; init; } = Theme.Tile;
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]

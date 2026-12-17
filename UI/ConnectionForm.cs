@@ -1,8 +1,19 @@
+using Chatbot.Models;
+
 namespace Chatbot.UI;
 
 internal sealed class ConnectionForm : ThemedForm
 {
-    internal ConnectionForm(string model, string state, Func<Task> refresh, Func<string> getState)
+    private readonly ComboBox provider = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Top, AccessibleName = "Provider" };
+    private readonly TextBox modelInput = new() { Dock = DockStyle.Top, MaxLength = 128, AccessibleName = "OpenAI model ID" };
+    private readonly TextBox keyInput = new() { Dock = DockStyle.Top, MaxLength = 512, UseSystemPasswordChar = true, AccessibleName = "OpenAI API key" };
+
+    internal ChatProvider Provider => provider.SelectedIndex == 1 ? ChatProvider.OpenAi : ChatProvider.Ollama;
+    internal string OpenAiModel => modelInput.Text.Trim();
+    internal string ApiKey => keyInput.Text.Trim();
+
+    internal ConnectionForm(ChatProvider selectedProvider, string localModel, string localState, string openAiModel,
+        string? apiKey, Func<Task> refresh, Func<string> getState)
     {
         Text = "Settings";
         StartPosition = FormStartPosition.CenterParent;
@@ -10,31 +21,91 @@ internal sealed class ConnectionForm : ThemedForm
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MinimizeBox = MaximizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(440, 230);
+        ClientSize = new Size(510, 435);
         BackColor = Theme.Canvas;
         ForeColor = Theme.Ink;
-        var root = new TableLayoutPanel { ColumnCount = 1, RowCount = 5, Dock = DockStyle.Fill, Padding = new Padding(20), Margin = Padding.Empty };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+
+        var root = new TableLayoutPanel { ColumnCount = 1, RowCount = 4, Dock = DockStyle.Fill, Padding = new Padding(22), Margin = Padding.Empty };
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 45));
-        root.Controls.Add(new Label { Text = "Local connection", AutoSize = true, ForeColor = Theme.Accent }, 0, 0);
-        root.Controls.Add(new Label { Text = "Endpoint: http://127.0.0.1:11434", AutoSize = true }, 0, 1);
-        root.Controls.Add(new Label { Text = $"Model: {model}", AutoSize = true }, 0, 2);
-        var status = new Label { Text = state, AutoSize = true, ForeColor = Theme.Muted };
-        root.Controls.Add(status, 0, 3);
-        var button = new ChatButton("Refresh connection", Glyph.None, primary: true) { BackColor = Theme.Canvas, Dock = DockStyle.Fill, Margin = Padding.Empty };
-        button.Click += async (_, _) =>
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        root.Controls.Add(new Label { Text = "Chat provider", AutoSize = true }, 0, 0);
+        provider.Items.AddRange(["Ollama • Local", "OpenAI • Cloud"]);
+        root.Controls.Add(provider, 0, 1);
+
+        var details = new Panel { Dock = DockStyle.Fill };
+        var local = CreateDetails(32, 34, 34, 46);
+        local.Controls.Add(new Label { Text = "Endpoint: http://127.0.0.1:11434", AutoSize = true }, 0, 0);
+        local.Controls.Add(new Label { Text = $"Model: {localModel}", AutoSize = true }, 0, 1);
+        var status = new Label { Text = localState, AutoSize = true, ForeColor = Theme.Muted };
+        local.Controls.Add(status, 0, 2);
+        var refreshButton = CreateButton("Refresh connection");
+        refreshButton.Click += async (_, _) =>
         {
-            button.Enabled = false;
+            refreshButton.Enabled = false;
             status.Text = "Checking…";
             await refresh();
             if (IsDisposed) return;
             status.Text = getState();
-            button.Enabled = true;
+            refreshButton.Enabled = true;
         };
-        root.Controls.Add(button, 0, 4);
+        local.Controls.Add(refreshButton, 0, 3);
+
+        var cloud = CreateDetails(31, 41, 31, 41, 82);
+        modelInput.Text = openAiModel;
+        keyInput.Text = apiKey ?? "";
+        cloud.Controls.Add(new Label { Text = "Model ID", AutoSize = true }, 0, 0);
+        cloud.Controls.Add(modelInput, 0, 1);
+        cloud.Controls.Add(new Label { Text = "API key", AutoSize = true }, 0, 2);
+        cloud.Controls.Add(keyInput, 0, 3);
+        cloud.Controls.Add(new Label
+        {
+            Text = "Messages and conversation context are sent to OpenAI. API usage may incur charges. The key is kept for this session.",
+            Dock = DockStyle.Fill,
+            ForeColor = Theme.Muted
+        }, 0, 4);
+        details.Controls.Add(local);
+        details.Controls.Add(cloud);
+        root.Controls.Add(details, 0, 2);
+
+        var apply = new ChatButton("Apply", Glyph.None, primary: true) { BackColor = Theme.Canvas, Dock = DockStyle.Right, Width = 126 };
+        var cancel = new ChatButton("Cancel", Glyph.None) { BackColor = Theme.Canvas, Dock = DockStyle.Left, Width = 126, DialogResult = DialogResult.Cancel };
+        var actions = new Panel { Dock = DockStyle.Fill };
+        actions.Controls.Add(apply);
+        actions.Controls.Add(cancel);
+        root.Controls.Add(actions, 0, 3);
+        AcceptButton = apply;
+        CancelButton = cancel;
+        apply.Click += (_, _) => DialogResult = DialogResult.OK;
+
+        void UpdateFields()
+        {
+            bool useCloud = Provider == ChatProvider.OpenAi;
+            cloud.Visible = useCloud;
+            local.Visible = !useCloud;
+            apply.Enabled = !useCloud || (OpenAiModel.Length > 0 && ApiKey.Length > 0 && ApiKey.All(c => c is >= '!' and <= '~'));
+        }
+
+        provider.SelectedIndexChanged += (_, _) => UpdateFields();
+        modelInput.TextChanged += (_, _) => UpdateFields();
+        keyInput.TextChanged += (_, _) => UpdateFields();
+        provider.SelectedIndex = selectedProvider == ChatProvider.OpenAi ? 1 : 0;
         Controls.Add(root);
     }
+
+    private static TableLayoutPanel CreateDetails(params int[] heights)
+    {
+        var details = new TableLayoutPanel { ColumnCount = 1, RowCount = heights.Length, Dock = DockStyle.Fill, Margin = Padding.Empty };
+        foreach (int height in heights) details.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+        return details;
+    }
+
+    private static ChatButton CreateButton(string text) => new(text, Glyph.None)
+    {
+        Surface = Theme.Sidebar,
+        BackColor = Theme.Canvas,
+        Dock = DockStyle.Fill,
+        Margin = Padding.Empty
+    };
 }
