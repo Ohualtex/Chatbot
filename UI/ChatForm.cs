@@ -43,6 +43,7 @@ internal sealed class ChatForm : ThemedForm
     };
     private bool updatingModels;
     private CancellationTokenSource? pending;
+    private ChatConversation? pendingConversation;
     private bool online;
     private bool checking;
     private bool resizingRows;
@@ -249,23 +250,26 @@ internal sealed class ChatForm : ThemedForm
         SelectConversation(conversations[restored.SelectedIndex]);
     }
 
-    private void SaveHistory()
+    private bool SaveHistory()
     {
         historyTimer.Stop();
-        if (!historyReady || closing) return;
-        history.Save(conversations, conversations.IndexOf(current));
+        if (!historyReady || closing) return false;
+        bool saved = history.Save(conversations, conversations.IndexOf(current));
         RefreshFooter();
+        return saved;
     }
+
+    private bool IsEmptyChat => current.Turns.Count == 0 && current.Draft.Length == 0 && current.CustomTitle is null;
 
     private void StartConversation()
     {
-        if (conversations.Count > 0 && current.Turns.Count == 0) { input.Focus(); return; }
+        if (conversations.Count > 0 && IsEmptyChat) { input.Focus(); return; }
         StartConversation(current.Provider, current.Model);
     }
 
     private void StartConversation(ChatProvider provider, string model)
     {
-        if (conversations.Count > 0 && current.Provider == provider && current.Turns.Count == 0 && current.Draft.Length == 0)
+        if (conversations.Count > 0 && current.Provider == provider && IsEmptyChat)
             conversations.Remove(current);
         var conversation = new ChatConversation(provider, model);
         conversations.Insert(0, conversation);
@@ -273,7 +277,7 @@ internal sealed class ChatForm : ThemedForm
         input.Focus();
     }
 
-    private void SelectConversation(ChatConversation conversation)
+    private void SelectConversation(ChatConversation conversation, bool save = true)
     {
         if (ReferenceEquals(current, conversation)) return;
         current = conversation;
@@ -283,7 +287,7 @@ internal sealed class ChatForm : ThemedForm
         RefreshInput();
         RefreshChatList();
         RenderConversation();
-        SaveHistory();
+        if (save) SaveHistory();
     }
 
     private void RefreshChatList()
@@ -292,12 +296,75 @@ internal sealed class ChatForm : ThemedForm
         DisposeChildren(chatList);
         foreach (var chat in conversations)
         {
-            var button = new ChatButton(chat.Title, Glyph.Chat) { AlignLeft = true, Surface = ReferenceEquals(chat, current) ? Theme.Selection : Theme.Sidebar, Height = 44, Margin = new Padding(0, 0, 0, 8) };
-            button.Click += (_, _) => SelectConversation(chat);
-            chatList.Controls.Add(button);
+            var card = new ConversationCard(chat.Title, ReferenceEquals(chat, current),
+                () => SelectConversation(chat), CreateConversationMenu(chat));
+            chatList.Controls.Add(card);
         }
         ResizeChatList();
         chatList.ResumeLayout();
+    }
+
+    private ContextMenuStrip CreateConversationMenu(ChatConversation conversation)
+    {
+        var menu = new ContextMenuStrip
+        {
+            Renderer = new ConversationMenuRenderer(),
+            ShowImageMargin = false,
+            Font = uiFont,
+            BackColor = Theme.Canvas,
+            ForeColor = Theme.Ink
+        };
+        var rename = new ToolStripMenuItem("Rename");
+        var delete = new ToolStripMenuItem("Delete")
+        {
+            ForeColor = Theme.Error,
+            Enabled = !ReferenceEquals(conversation, pendingConversation)
+        };
+        rename.Click += (_, _) => BeginInvoke(() => RenameConversation(conversation));
+        delete.Click += (_, _) => BeginInvoke(() => DeleteConversation(conversation));
+        menu.Items.AddRange([rename, delete]);
+        menu.Opening += (_, _) => delete.Enabled = !ReferenceEquals(conversation, pendingConversation);
+        return menu;
+    }
+
+    private void RenameConversation(ChatConversation conversation)
+    {
+        if (!conversations.Contains(conversation)) return;
+        using var dialog = new ConversationDialog(conversation.Title, rename: true) { Font = uiFont };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+        string? previous = conversation.CustomTitle;
+        conversation.CustomTitle = dialog.NewTitle;
+        if (!SaveHistory()) conversation.CustomTitle = previous;
+        RefreshChatList();
+    }
+
+    private void DeleteConversation(ChatConversation conversation)
+    {
+        int index = conversations.IndexOf(conversation);
+        if (index < 0 || ReferenceEquals(conversation, pendingConversation)) return;
+        using var dialog = new ConversationDialog(conversation.Title, rename: false) { Font = uiFont };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+        // Commit the proposed list before changing the visible history.
+        var next = conversations.Where(chat => !ReferenceEquals(chat, conversation)).ToList();
+        if (next.Count == 0) next.Add(new ChatConversation(conversation.Provider, conversation.Model));
+        ChatConversation selected = ReferenceEquals(conversation, current) ? next[Math.Min(index, next.Count - 1)] : current;
+        historyTimer.Stop();
+        if (!history.Save(next, next.IndexOf(selected)))
+        {
+            RefreshFooter();
+            return;
+        }
+
+        conversations.Clear();
+        conversations.AddRange(next);
+        if (!ReferenceEquals(selected, current))
+            SelectConversation(selected, save: false);
+        else
+            RefreshChatList();
+        RefreshFooter();
+        historyTimer.Stop();
     }
 
     private void ResizeChatList()
@@ -462,6 +529,7 @@ internal sealed class ChatForm : ThemedForm
         string model = owner.Model;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         pending = request;
+        pendingConversation = owner;
         input.Clear();
         RefreshChatList();
         RenderConversation();
@@ -501,6 +569,7 @@ internal sealed class ChatForm : ThemedForm
         finally
         {
             pending = null;
+            pendingConversation = null;
             if (!closing)
             {
                 if (ReferenceEquals(owner, current))

@@ -38,10 +38,12 @@ internal sealed class ChatConversation(ChatProvider provider, string model)
     internal List<ChatTurn> Turns { get; } = [];
     internal List<JsonElement> GeminiHistory { get; } = [];
     internal string Draft { get; set; } = "";
+    internal string? CustomTitle { get; set; }
     internal string Title
     {
         get
         {
+            if (CustomTitle is not null) return CustomTitle;
             if (Turns.Count == 0) return "New chat";
             string text = Turns[0].Prompt.ReplaceLineEndings(" ").Trim();
             var elements = new System.Globalization.StringInfo(text);

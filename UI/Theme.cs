@@ -36,7 +36,7 @@ internal static class Theme
     }
 }
 
-internal enum Glyph { None, Spark, Chat, Plus, Gear, Send, Stop, Computer, User, Llama, Chevron }
+internal enum Glyph { None, Spark, Chat, Plus, Gear, Send, Stop, Computer, User, Llama, Chevron, More }
 
 internal static class Glyphs
 {
@@ -129,6 +129,11 @@ internal static class Glyphs
                 graphics.DrawLines(pen, [new PointF(11, 12.7f), new PointF(12, 13.5f), new PointF(13, 12.7f)]);
                 graphics.DrawArc(pen, 10, 13.1f, 4, 3.0f, 8, 164);
                 break;
+            case Glyph.More:
+                graphics.FillEllipse(brush, 4, 10.5f, 3, 3);
+                graphics.FillEllipse(brush, 10.5f, 10.5f, 3, 3);
+                graphics.FillEllipse(brush, 17, 10.5f, 3, 3);
+                break;
             case Glyph.Chevron:
                 graphics.DrawLines(pen, [new PointF(5, 9), new PointF(12, 16), new PointF(19, 9)]);
                 break;
@@ -184,6 +189,8 @@ internal sealed class ChatButton : Button
     internal bool AlignLeft { get; set; }
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal int CornerRadius { get; set; } = 10;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal int TrailingSpace { get; set; }
 
     internal ChatButton(string text, Glyph glyph, bool primary = false)
     {
@@ -246,8 +253,9 @@ internal sealed class ChatButton : Button
             Glyphs.Draw(e.Graphics, Glyph, new Rectangle(left, (Height - iconSize) / 2, iconSize, iconSize), ink);
             left += iconSize + gap;
         }
-        if (hasText && Width > left + inset)
-            TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(left, 0, Width - left - inset, Height), ink,
+        int right = inset + LogicalToDeviceUnits(TrailingSpace);
+        if (hasText && Width > left + right)
+            TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(left, 0, Width - left - right, Height), ink,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
     }
 }

@@ -59,9 +59,9 @@ internal sealed class HistoryStore : IDisposable
         }
     }
 
-    internal void Save(IReadOnlyList<ChatConversation> conversations, int selectedIndex)
+    internal bool Save(IReadOnlyList<ChatConversation> conversations, int selectedIndex)
     {
-        if (!writable) return;
+        if (!writable) return false;
 
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -70,7 +70,7 @@ internal sealed class HistoryStore : IDisposable
             var document = new HistoryDocument(SchemaVersion, selectedIndex,
                 conversations.Select(chat => new ConversationEntry(chat.Provider, chat.Model, chat.Draft,
                     chat.Turns.Select(turn => new TurnEntry(turn.Prompt, turn.Reply, turn.Error, turn.ReplyTruncated)).ToArray(),
-                    chat.GeminiHistory.ToArray())).ToArray());
+                    chat.GeminiHistory.ToArray(), chat.CustomTitle)).ToArray());
 
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
@@ -80,10 +80,12 @@ internal sealed class HistoryStore : IDisposable
 
             File.Move(temporary, path, overwrite: true);
             Warning = null;
+            return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
         {
             Warning = "History could not be saved. The previous file is preserved. The app will retry after the next change.";
+            return false;
         }
         finally
         {
@@ -100,7 +102,7 @@ internal sealed class HistoryStore : IDisposable
             (entry.Provider != ChatProvider.Gemini && entry.GeminiHistory.Length > 0))
             throw new JsonException("Invalid conversation.");
 
-        var conversation = new ChatConversation(entry.Provider, entry.Model) { Draft = entry.Draft };
+        var conversation = new ChatConversation(entry.Provider, entry.Model) { Draft = entry.Draft, CustomTitle = string.IsNullOrWhiteSpace(entry.CustomTitle) ? null : entry.CustomTitle.Trim() };
         foreach (var turn in entry.Turns)
         {
             if (turn is null || string.IsNullOrWhiteSpace(turn.Prompt))
@@ -125,6 +127,6 @@ internal sealed class HistoryStore : IDisposable
     }
 
     private sealed record HistoryDocument(int Version, int SelectedIndex, ConversationEntry?[]? Conversations);
-    private sealed record ConversationEntry(ChatProvider Provider, string Model, string Draft, TurnEntry?[]? Turns, JsonElement[]? GeminiHistory);
+    private sealed record ConversationEntry(ChatProvider Provider, string Model, string Draft, TurnEntry?[]? Turns, JsonElement[]? GeminiHistory, string? CustomTitle = null);
     private sealed record TurnEntry(string Prompt, string? Reply, string? Error, bool ReplyTruncated);
 }
