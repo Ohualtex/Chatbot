@@ -9,6 +9,9 @@ internal sealed class ChatForm : ThemedForm
     private readonly OpenAiService openAi;
     private readonly AnthropicService anthropic;
     private readonly GeminiService gemini;
+    private readonly HistoryStore history;
+    private readonly System.Windows.Forms.Timer historyTimer = new() { Interval = 400 };
+    private bool historyReady;
     private static readonly Color ProviderSurface = Color.FromArgb(228, 238, 254);
     private readonly GlyphView providerIcon = new() { Glyph = Glyph.Llama, Surface = ProviderSurface, BackColor = ProviderSurface, ForeColor = Theme.Ink, IconPadding = 1, Bounds = new Rectangle(10, 5, 33, 34) };
     private readonly Label providerLabel = new() { Text = "Ollama • Local", AutoSize = true, BackColor = ProviderSurface, ForeColor = Theme.Ink, Location = new Point(49, 10) };
@@ -47,12 +50,13 @@ internal sealed class ChatForm : ThemedForm
     private bool closing;
     private bool resourcesDisposed;
 
-    internal ChatForm(ChatService service, OpenAiService openAi, AnthropicService anthropic, GeminiService gemini)
+    internal ChatForm(ChatService service, OpenAiService openAi, AnthropicService anthropic, GeminiService gemini, HistoryStore history)
     {
         this.service = service;
         this.openAi = openAi;
         this.anthropic = anthropic;
         this.gemini = gemini;
+        this.history = history;
         Text = "Chatbot";
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -71,9 +75,20 @@ internal sealed class ChatForm : ThemedForm
             if (updatingModels || current.Provider != ChatProvider.Ollama || modelPicker.SelectedItem is not ModelChoice choice) return;
             current.Model = lastLocalModel = choice.Name;
             UpdateConnectionStatus();
+            SaveHistory();
         };
         BuildLayout();
-        input.TextChanged += (_, _) => { current.Draft = input.Text; RefreshInput(); };
+        input.TextChanged += (_, _) =>
+        {
+            current.Draft = input.Text;
+            RefreshInput();
+            if (historyReady && !closing)
+            {
+                historyTimer.Stop();
+                historyTimer.Start();
+            }
+        };
+        historyTimer.Tick += (_, _) => SaveHistory();
         input.GotFocus += (_, _) => RefreshInput();
         input.LostFocus += (_, _) => RefreshInput();
         input.KeyDown += InputKeyDown;
@@ -84,7 +99,8 @@ internal sealed class ChatForm : ThemedForm
         tooltips.SetToolTip(stop, "Stop response");
         chatList.ClientSizeChanged += (_, _) => ResizeChatList();
         transcript.ClientSizeChanged += (_, _) => ScheduleRowLayout();
-        StartConversation();
+        RestoreHistory();
+        historyReady = true;
         RefreshInput();
         Shown += async (_, _) => await RefreshConnectionAsync();
     }
@@ -214,6 +230,33 @@ internal sealed class ChatForm : ThemedForm
         Controls.Add(shell);
     }
 
+    private void RestoreHistory()
+    {
+        var restored = history.Load();
+        conversations.AddRange(restored.Conversations);
+        if (conversations.Count == 0)
+        {
+            StartConversation();
+            return;
+        }
+
+        lastLocalModel = conversations.FirstOrDefault(chat => chat.Provider == ChatProvider.Ollama)?.Model ?? ChatService.DefaultModel;
+        foreach (var provider in cloudSettings.Keys.ToArray())
+        {
+            if (conversations.FirstOrDefault(chat => chat.Provider == provider) is { } chat)
+                cloudSettings[provider] = new CloudSettings(chat.Model);
+        }
+        SelectConversation(conversations[restored.SelectedIndex]);
+    }
+
+    private void SaveHistory()
+    {
+        historyTimer.Stop();
+        if (!historyReady || closing) return;
+        history.Save(conversations, conversations.IndexOf(current));
+        RefreshFooter();
+    }
+
     private void StartConversation()
     {
         if (conversations.Count > 0 && current.Turns.Count == 0) { input.Focus(); return; }
@@ -240,6 +283,7 @@ internal sealed class ChatForm : ThemedForm
         RefreshInput();
         RefreshChatList();
         RenderConversation();
+        SaveHistory();
     }
 
     private void RefreshChatList()
@@ -422,6 +466,7 @@ internal sealed class ChatForm : ThemedForm
         RefreshChatList();
         RenderConversation();
         RefreshInput();
+        SaveHistory();
         try
         {
             switch (owner.Provider)
@@ -462,6 +507,7 @@ internal sealed class ChatForm : ThemedForm
                     RenderConversation(-transcript.AutoScrollPosition.Y >= Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height - 8));
                 RefreshInput();
                 UpdateConnectionStatus();
+                SaveHistory();
             }
         }
     }
@@ -472,8 +518,16 @@ internal sealed class ChatForm : ThemedForm
         send.Enabled = pending is null && (!UsesCloud || CloudKey(current.Provider) is not null) && !string.IsNullOrWhiteSpace(input.Text);
         stop.Enabled = pending is not null;
         modelPicker.Enabled = !UsesCloud && pending is null && !checking;
-        footer.Text = UsesCloud ? $"Cloud model • Messages are sent to {current.Provider.DisplayName()}"
+        RefreshFooter();
+    }
+
+    private void RefreshFooter()
+    {
+        string description = UsesCloud ? $"Cloud model • Messages are sent to {current.Provider.DisplayName()}"
             : pending is null ? "Local model • Messages stay on this device" : "Generating a response…";
+        footer.Text = history.Warning is null ? description : $"History unavailable • {description}";
+        footer.ForeColor = history.Warning is null ? Theme.Muted : Theme.Error;
+        tooltips.SetToolTip(footer, history.Warning ?? description);
     }
 
     private async void InputKeyDown(object? sender, KeyEventArgs e)
@@ -499,11 +553,17 @@ internal sealed class ChatForm : ThemedForm
 
         if (dialog.Provider != ChatProvider.Ollama)
         {
-            bool keyChanged = !string.Equals(CloudKey(dialog.Provider), dialog.ApiKey, StringComparison.Ordinal);
+            string? previousKey = CloudKey(dialog.Provider);
+            bool keyReplaced = previousKey is not null && !string.Equals(previousKey, dialog.ApiKey, StringComparison.Ordinal);
             cloudSettings[dialog.Provider] = new CloudSettings(dialog.CloudModel, dialog.ApiKey);
-            // Each provider starts with a clean conversation when selected from Settings.
-            if (dialog.Provider != current.Provider || keyChanged || current.Model != dialog.CloudModel)
+            // Entering the first key after a restart unlocks the restored conversation.
+            if (dialog.Provider != current.Provider || keyReplaced || current.Model != dialog.CloudModel)
                 StartConversation(dialog.Provider, dialog.CloudModel);
+            else
+            {
+                UpdateConnectionStatus();
+                RefreshInput();
+            }
         }
         else if (UsesCloud)
         {
@@ -528,6 +588,7 @@ internal sealed class ChatForm : ThemedForm
     {
         base.OnFormClosing(e);
         if (e.Cancel) return;
+        SaveHistory();
         closing = true;
         lifetime.Cancel();
     }
@@ -538,6 +599,7 @@ internal sealed class ChatForm : ThemedForm
         base.Dispose(disposing);
         if (!disposing || resourcesDisposed) return;
         resourcesDisposed = true;
+        historyTimer.Dispose();
         lifetime.Dispose();
         tooltips.Dispose();
         uiFont.Dispose(); brandFont.Dispose(); messageFont.Dispose(); smallFont.Dispose();

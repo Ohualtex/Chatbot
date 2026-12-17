@@ -13,7 +13,9 @@ internal static class Program
         using var cloudClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(3) };
         using Stream iconStream = typeof(Program).Assembly.GetManifestResourceStream("Chatbot.AppIcon")!;
         using var icon = new Icon(iconStream);
-        using var form = new ChatForm(new ChatService(client), new OpenAiService(cloudClient), new AnthropicService(cloudClient), new GeminiService(cloudClient)) { Icon = icon };
+        string historyPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Chatbot", "conversations.json");
+        using var history = new HistoryStore(historyPath);
+        using var form = new ChatForm(new ChatService(client), new OpenAiService(cloudClient), new AnthropicService(cloudClient), new GeminiService(cloudClient), history) { Icon = icon };
         Application.Run(form);
     }
 }
