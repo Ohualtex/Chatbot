@@ -2,7 +2,7 @@
 
 Chatbot is a Windows Forms desktop application for chatting with local language models through [Ollama](https://ollama.com/). It provides a lightweight, responsive interface for multi-turn conversations without requiring a cloud API key.
 
-> **Preview:** This is an early version. The interface and chat flow have been tested with simulated Ollama responses; live model inference has not yet been verified.
+> **Preview:** Version 0.1.0 has been tested with Qwen3 4B Instruct running locally through Ollama. The model answered an initial prompt and recalled the test code in a follow-up message.
 
 ## Features
 
@@ -53,6 +53,6 @@ Conversation history and drafts remain in application memory and are cleared whe
 
 ## Screenshot
 
-The screenshot shows the running application with a simulated assistant reply.
+The screenshot shows Chatbot v0.1.0 displaying a formatted C# explanation generated locally by Qwen3 4B Instruct.
 
-![Chatbot preview with a formatted assistant response](docs/screenshots/chat.png)
+![Chatbot v0.1.0 with a formatted Qwen3 4B Instruct reply](docs/screenshots/chat.png)
