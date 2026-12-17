@@ -1,6 +1,6 @@
 namespace Chatbot.UI;
 
-internal sealed class ConnectionForm : Form
+internal sealed class ConnectionForm : ThemedForm
 {
     internal ConnectionForm(string model, string state, Func<Task> refresh, Func<string> getState)
     {

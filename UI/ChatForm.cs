@@ -3,7 +3,7 @@ using Chatbot.Services;
 
 namespace Chatbot.UI;
 
-internal sealed class ChatForm : Form
+internal sealed class ChatForm : ThemedForm
 {
     private readonly ChatService service;
     private readonly CancellationTokenSource lifetime = new();

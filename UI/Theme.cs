@@ -5,6 +5,9 @@ namespace Chatbot.UI;
 
 internal static class Theme
 {
+    internal static readonly Color Caption = Color.FromArgb(214, 225, 248);
+    internal static readonly Color InactiveCaption = Color.FromArgb(231, 235, 247);
+    internal static readonly Color CaptionBorder = Color.FromArgb(164, 180, 211);
     internal static readonly Color Canvas = Color.FromArgb(254, 252, 254);
     internal static readonly Color Sidebar = Color.FromArgb(235, 238, 249);
     internal static readonly Color Border = Color.FromArgb(218, 218, 237);
