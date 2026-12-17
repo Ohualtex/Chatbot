@@ -8,7 +8,7 @@ Chatbot is a Windows Forms desktop application for multi-turn conversations with
 
 - Local Ollama connection with model selection and connection status.
 - OpenAI, Anthropic, and Gemini connections with editable model IDs and masked API key fields.
-- Independent conversations with provider-specific models, session-only history, and drafts.
+- Independent conversations with provider-specific models, persistent local history, and drafts.
 - Context-aware replies, including stateless Gemini conversation steps.
 - Asynchronous message requests, response cancellation, and provider-specific error feedback.
 - Basic Markdown rendering for assistant replies, including headings, emphasis, lists, and code.
@@ -46,7 +46,7 @@ Chatbot connects to Ollama at `http://127.0.0.1:11434`. The initial model downlo
 
 1. Obtain an API key from your chosen provider.
 2. Open **Settings**, select **OpenAI • Cloud**, **Anthropic • Cloud**, or **Gemini • Cloud**, and enter the API key and model ID.
-3. Select **Apply** to open a new conversation with that provider and send a message.
+3. Select **Apply** to open a conversation with that provider and send a message. For an existing cloud conversation, re-enter its API key after restarting the application.
 
 Cloud requests require an internet connection and may incur API usage charges. Model availability and usage limits depend on the provider and the API account.
 
@@ -61,15 +61,21 @@ dotnet run --project Chatbot.csproj --configuration Release
 ## Project structure
 
 - `Models/` — conversations, provider settings, turns, and message context.
-- `Services/` — asynchronous HTTP clients for Ollama, OpenAI, Anthropic, and Gemini.
+- `Services/` — asynchronous HTTP clients for Ollama, OpenAI, Anthropic, and Gemini, plus local conversation storage.
 - `UI/` — windows, settings, message presentation, Markdown rendering, and shared visual components.
 - `Assets/` — application icon.
 
-## Data and current limitations
+## Conversation history
 
-Conversation history, drafts, and API keys remain in application memory and are cleared when the application closes. Each cloud provider has its own session-only API key. Changing the active provider starts a fresh conversation, and existing conversations retain their provider and model.
+Conversations, replies, drafts, provider/model selections, and the active conversation are saved automatically to `%LOCALAPPDATA%\Chatbot\conversations.json` in the local Windows user profile. History is stored as plain JSON. Each cloud provider has its own session-only API key, which must be entered again after restarting the application.
 
-Messages and conversation context in cloud conversations are sent to the selected provider. Cloud services may process or retain data according to their terms. Persistent history is not implemented. Model files are managed by Ollama separately.
+An incomplete response is marked as interrupted when restored. The application protects the previous history file during writes and disables saving for the session if a saved file cannot be read.
+
+Messages and conversation context in cloud conversations are sent to the selected provider. Cloud services may process or retain data according to their terms. Model files are managed by Ollama separately.
+
+## Automated packaging
+
+The [Windows packaging workflow](.github/workflows/package-windows.yml) builds a Windows x64 ZIP with .NET 10. It can be run manually from GitHub Actions, and published version releases automatically receive the generated ZIP. Conversation history, API keys, and model files are excluded from the package.
 
 ## Screenshots
 
