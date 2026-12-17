@@ -242,7 +242,7 @@ internal sealed class ChatForm : Form
         foreach (var turn in current.Turns)
         {
             transcript.Controls.Add(new MessageRow(turn.Prompt, fromUser: true) { Font = messageFont });
-            transcript.Controls.Add(new MessageRow(turn.Reply ?? turn.Error ?? "Thinking…", fromUser: false, error: turn.Error is not null) { Font = messageFont });
+            transcript.Controls.Add(new MessageRow(turn.Reply ?? turn.Error ?? "Thinking…", fromUser: false, error: turn.Error is not null, formatted: turn.Reply is not null) { Font = messageFont });
         }
         ResizeRows();
         transcript.ResumeLayout(true);

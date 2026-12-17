@@ -4,16 +4,16 @@ internal sealed class MessageRow : Panel
 {
     private readonly bool fromUser;
     private readonly RoundedSurface bubble;
-    private readonly Label message;
+    private readonly Control message;
     private readonly GlyphView avatar;
 
-    internal MessageRow(string text, bool fromUser, bool error = false)
+    internal MessageRow(string text, bool fromUser, bool error = false, bool formatted = false)
     {
         this.fromUser = fromUser;
         BackColor = Theme.Canvas;
         Margin = new Padding(0, 0, 0, fromUser ? 30 : 23);
         bubble = new RoundedSurface { Surface = fromUser ? Theme.Bubble : Theme.Canvas, BackColor = Theme.Canvas, CornerRadius = 17 };
-        message = new Label
+        message = formatted && !fromUser && !error ? new MarkdownView(text) : new Label
         {
             Text = text,
             ForeColor = error ? Theme.Error : Theme.Ink,
@@ -49,10 +49,10 @@ internal sealed class MessageRow : Panel
         int limit = Math.Max(60, Math.Min(available, fromUser ? (int)(width * .80) : LogicalToDeviceUnits(790)));
         int textWidth = Math.Max(30, limit - horizontalPadding * 2);
         const TextFormatFlags flags = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix;
-        Size measured = TextRenderer.MeasureText(message.Text, message.Font, new Size(textWidth, int.MaxValue), flags);
+        Size measured = fromUser ? TextRenderer.MeasureText(message.Text, message.Font, new Size(textWidth, int.MaxValue), flags) : Size.Empty;
         int actual = fromUser ? Math.Min(limit, Math.Max(LogicalToDeviceUnits(75), measured.Width + horizontalPadding * 2 + 6)) : limit;
         int contentWidth = Math.Max(20, actual - horizontalPadding * 2);
-        Size content = TextRenderer.MeasureText(message.Text, message.Font, new Size(contentWidth, int.MaxValue), flags);
+        Size content = message is MarkdownView rich ? new Size(contentWidth, rich.MeasureHeight(contentWidth)) : TextRenderer.MeasureText(message.Text, message.Font, new Size(contentWidth, int.MaxValue), flags);
         int contentHeight = Math.Max(message.Font.Height + 5, content.Height + 5);
         int height = contentHeight + verticalPadding * 2;
         int x = fromUser ? width - avatarSize - gap - actual : avatarSize + gap;
