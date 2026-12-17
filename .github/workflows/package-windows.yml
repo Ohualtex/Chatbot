@@ -1,0 +1,104 @@
+name: Package Windows x64
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    outputs:
+      package-name: ${{ steps.package.outputs.name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish and verify ZIP
+        id: package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $version = '0.0.0'
+          $label = "build-$($env:GITHUB_SHA.Substring(0, 7))"
+          if ($env:GITHUB_EVENT_NAME -eq 'release') {
+              if ($env:GITHUB_REF_NAME -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+                  throw 'Expected a vMAJOR.MINOR.PATCH release tag.'
+              }
+              $label = $env:GITHUB_REF_NAME
+              $version = $label.Substring(1)
+          }
+
+          $packageName = "Chatbot-$label-win-x64.zip"
+          $directory = Join-Path $env:RUNNER_TEMP "chatbot-$([guid]::NewGuid())"
+          $publish = Join-Path $directory 'publish'
+          $zip = Join-Path $directory $packageName
+
+          dotnet publish Chatbot.csproj --configuration Release --runtime win-x64 --self-contained false --output $publish -p:Version=$version -p:DebugType=None -p:DebugSymbols=false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $expected = @('Chatbot.exe', 'Chatbot.dll', 'Chatbot.deps.json', 'Chatbot.runtimeconfig.json')
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($publish, $zip)
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+              $entries = @($archive.Entries | ForEach-Object { $_.FullName })
+              if (Compare-Object $expected $entries) {
+                  throw 'Unexpected package contents.'
+              }
+          } finally {
+              $archive.Dispose()
+          }
+
+          "name=$packageName" >> $env:GITHUB_OUTPUT
+          "path=$zip" >> $env:GITHUB_OUTPUT
+
+      - name: Upload Windows ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.package.outputs.path }}
+          archive: false
+          if-no-files-found: error
+
+  attach:
+    if: github.event_name == 'release'
+    needs: package
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.package.outputs.package-name }}
+          path: release-assets
+
+      - name: Attach ZIP to published release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          PACKAGE_NAME: ${{ needs.package.outputs.package-name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $existing = gh release view $env:RELEASE_TAG --repo $env:REPOSITORY --json assets --jq '.assets[].name'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not inspect GitHub release.' }
+
+          if ($env:PACKAGE_NAME -in $existing) {
+              Write-Host "$env:PACKAGE_NAME is already attached."
+              exit 0
+          }
+
+          $asset = Join-Path 'release-assets' $env:PACKAGE_NAME
+          if (!(Test-Path -LiteralPath $asset -PathType Leaf)) { throw 'Windows ZIP is missing.' }
+
+          gh release upload $env:RELEASE_TAG $asset --repo $env:REPOSITORY
+          if ($LASTEXITCODE -ne 0) { throw 'Could not attach Windows ZIP.' }
