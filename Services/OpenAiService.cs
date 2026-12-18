@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Chatbot.Models;
 
 namespace Chatbot.Services;
@@ -12,16 +13,20 @@ internal sealed class OpenAiService(HttpClient client)
     private static readonly Uri Endpoint = new("https://api.openai.com/v1/responses");
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    internal async Task<string> SendAsync(string apiKey, string model, IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken)
+    internal async Task<string> SendAsync(string apiKey, string model, IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken, Action<string>? onFragment = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint)
         {
             // Conversation context is supplied with each request.
-            Content = JsonContent.Create(new { model, input = messages, store = false }, options: Json)
+            Content = JsonContent.Create(new { model, input = messages, store = false, stream = true }, options: Json)
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
 
-        using var response = await client.SendAsync(request, cancellationToken);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromMinutes(3));
+        var token = deadline.Token;
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         if (!response.IsSuccessStatusCode) throw new ChatServiceException(response.StatusCode switch
         {
             HttpStatusCode.Unauthorized => "OpenAI rejected the API key. Check it in Settings.",
@@ -32,19 +37,54 @@ internal sealed class OpenAiService(HttpClient client)
             _ => "OpenAI could not generate a reply. Try again."
         });
 
-        ResponsesResult? result;
         try
         {
-            result = await response.Content.ReadFromJsonAsync<ResponsesResult>(Json, cancellationToken);
+            await using var stream = await response.Content.ReadAsStreamAsync(token);
+            (int? Output, int? Content)? previousPart = null;
+            await foreach (var frame in ServerSentEvents.ReadAsync(stream, token))
+            {
+                token.ThrowIfCancellationRequested();
+                if (frame.Data == "[DONE]") break;
+                var item = JsonSerializer.Deserialize<StreamEvent>(frame.Data, Json)
+                    ?? throw new ChatServiceException("OpenAI returned an unreadable stream event.");
+                switch (item.Type)
+                {
+                    case "response.output_text.delta":
+                    case "response.refusal.delta":
+                        if (!string.IsNullOrEmpty(item.Delta))
+                        {
+                            var part = (item.OutputIndex, item.ContentIndex);
+                            if (previousPart is { } previous && previous != part) onFragment?.Invoke("\n\n");
+                            previousPart = part;
+                            onFragment?.Invoke(item.Delta);
+                        }
+                        break;
+                    case "response.completed":
+                        // The final response, not an individual text-part event, is authoritative.
+                        if (item.Response?.Status != "completed")
+                            throw new ChatServiceException("OpenAI did not complete this reply. Try again.");
+                        return ExtractReply(item.Response);
+                    case "response.incomplete":
+                        throw new ChatServiceException("OpenAI did not complete this reply. Try a shorter conversation.");
+                    case "response.failed":
+                    case "error":
+                        throw new ChatServiceException("OpenAI could not finish the reply. Try again.");
+                }
+            }
         }
-        catch (JsonException)
+        catch (JsonException) { throw new ChatServiceException("OpenAI returned an unreadable response."); }
+        catch (IOException)
         {
-            throw new ChatServiceException("OpenAI returned an unreadable response.");
+            token.ThrowIfCancellationRequested();
+            throw new ChatServiceException("The OpenAI response stream was interrupted.");
         }
 
-        if (result?.Status != "completed")
-            throw new ChatServiceException("OpenAI did not complete this reply. Try again.");
+        token.ThrowIfCancellationRequested();
+        throw new ChatServiceException("OpenAI did not complete this reply. Try again.");
+    }
 
+    private static string ExtractReply(ResponsesResult result)
+    {
         var blocks = (result.Output ?? [])
             .Where(item => item?.Type == "message" && item.Role == "assistant")
             .SelectMany(item => item!.Content ?? [])
@@ -60,6 +100,10 @@ internal sealed class OpenAiService(HttpClient client)
         return reply.Length > 0 ? reply : throw new ChatServiceException("OpenAI returned an empty reply.");
     }
 
+    private sealed record StreamEvent(string? Type, string? Delta,
+        [property: JsonPropertyName("output_index")] int? OutputIndex,
+        [property: JsonPropertyName("content_index")] int? ContentIndex,
+        ResponsesResult? Response);
     private sealed record ResponsesResult(string? Status, OutputItem?[]? Output);
     private sealed record OutputItem(string? Type, string? Role, ContentPart?[]? Content);
     private sealed record ContentPart(string? Type, string? Text, string? Refusal);

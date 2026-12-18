@@ -687,7 +687,9 @@ internal sealed class ChatForm : ThemedForm
             switch (owner.Provider)
             {
                 case ChatProvider.OpenAi:
-                    reply = await openAi.SendAsync(apiKey!, model, owner.ContextFor(turn, editedPrompt), request.Token);
+                    BeginStreaming(turn);
+                    reply = await openAi.SendAsync(apiKey!, model, owner.ContextFor(turn, editedPrompt), request.Token,
+                        fragment => liveText.Append(fragment));
                     break;
                 case ChatProvider.Anthropic:
                     (reply, truncated) = await anthropic.SendAsync(apiKey!, model, owner.ContextFor(turn, editedPrompt), request.Token);
