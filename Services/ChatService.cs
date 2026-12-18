@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text;
 using Chatbot.Models;
 
 namespace Chatbot.Services;
@@ -19,21 +20,58 @@ internal sealed class ChatService(HttpClient client)
             .Select(model => model.Name!).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() ?? [];
     }
 
-    internal async Task<string> SendAsync(string model, IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken)
+    internal async Task<string> SendAsync(string model, IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken, Action<string>? onFragment = null)
     {
         if (string.IsNullOrWhiteSpace(model) || messages.Count == 0)
             throw new ChatServiceException("Choose a model and enter a message.");
 
-        var request = new { model, messages, stream = false, options = new { num_ctx = 4096 } };
-        using var response = await client.PostAsJsonAsync("api/chat", request, Json, cancellationToken);
+        // ResponseHeadersRead avoids buffering the response and requires a deadline for the body, too.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromMinutes(3));
+        var token = deadline.Token;
+        using var request = new HttpRequestMessage(HttpMethod.Post, "api/chat")
+        {
+            Content = JsonContent.Create(new { model, messages, stream = true, options = new { num_ctx = 4096 } }, options: Json)
+        };
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         if (response.StatusCode == HttpStatusCode.NotFound)
             throw new ChatServiceException("The selected model is not available. Download it with Ollama first.");
         if (!response.IsSuccessStatusCode)
             throw new ChatServiceException("Ollama could not generate a reply. Try again.");
-        var data = await ReadAsync<ChatResponse>(response, cancellationToken);
-        if (data.Message is not { Role: "assistant", Content: string content } || string.IsNullOrWhiteSpace(content))
-            throw new ChatServiceException("The model returned an empty or invalid reply.");
-        return content;
+
+        var reply = new StringBuilder();
+        bool finished = false;
+        try
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(token);
+            using var reader = new StreamReader(stream);
+            while (await reader.ReadLineAsync(token) is { } line)
+            {
+                token.ThrowIfCancellationRequested();
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                var chunk = JsonSerializer.Deserialize<ChatResponse>(line, Json)
+                    ?? throw new ChatServiceException("Ollama returned an empty response chunk.");
+                if (!string.IsNullOrWhiteSpace(chunk.Error))
+                    throw new ChatServiceException("Ollama could not finish the reply. Try again.");
+                if (chunk.Message is { Role: "assistant", Content: { Length: > 0 } fragment })
+                {
+                    reply.Append(fragment);
+                    onFragment?.Invoke(fragment);
+                }
+                if (chunk.Done) { finished = true; break; }
+            }
+        }
+        catch (JsonException) { throw new ChatServiceException("Ollama returned an unreadable response."); }
+        catch (IOException)
+        {
+            token.ThrowIfCancellationRequested();
+            throw new ChatServiceException("The Ollama response stream was interrupted.");
+        }
+
+        token.ThrowIfCancellationRequested();
+        if (!finished || string.IsNullOrWhiteSpace(reply.ToString()))
+            throw new ChatServiceException("Ollama did not complete a valid reply. Try again.");
+        return reply.ToString();
     }
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response, CancellationToken cancellationToken)
@@ -52,7 +90,7 @@ internal sealed class ChatService(HttpClient client)
 
     private sealed record ModelList(ModelInfo[]? Models);
     private sealed record ModelInfo(string? Name);
-    private sealed record ChatResponse(ChatMessage? Message);
+    private sealed record ChatResponse(ChatMessage? Message, bool Done, string? Error);
 }
 
 internal sealed class ChatServiceException(string message) : Exception(message);

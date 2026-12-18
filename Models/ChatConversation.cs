@@ -10,6 +10,8 @@ internal sealed class ChatTurn(string prompt)
     internal string? Reply { get; set; }
     internal string? Error { get; set; }
     internal bool ReplyTruncated { get; set; }
+    internal bool ReplyInterrupted { get; set; }
+    internal bool HasCompleteReply => Reply is not null && !ReplyInterrupted;
 }
 
 internal enum ChatProvider { Ollama, OpenAi, Anthropic, Gemini }
@@ -63,12 +65,12 @@ internal sealed class ChatConversation(ChatProvider provider, string model)
     {
         int index = Turns.IndexOf(current);
         if (index < 0) throw new ArgumentException("Turn does not belong to this conversation.", nameof(current));
-        int preceding = Turns.Take(index).Count(turn => turn.Reply is not null);
+        int preceding = Turns.Take(index).Count(turn => turn.HasCompleteReply);
         var starts = GeminiHistory.Select((step, position) => (step, position))
             .Where(item => item.step.TryGetProperty("type", out var type) &&
                 type.ValueKind == JsonValueKind.String && type.ValueEquals("user_input"))
             .Select(item => item.position).ToArray();
-        if (starts.Length != Turns.Count(turn => turn.Reply is not null) ||
+        if (starts.Length != Turns.Count(turn => turn.HasCompleteReply) ||
             (GeminiHistory.Count > 0 && (starts.Length == 0 || starts[0] != 0)))
             throw new InvalidOperationException("Gemini history is incomplete.");
         int end = preceding < starts.Length ? starts[preceding] : GeminiHistory.Count;
@@ -82,7 +84,7 @@ internal sealed class ChatConversation(ChatProvider provider, string model)
         foreach (var turn in Turns)
         {
             if (ReferenceEquals(turn, current)) break;
-            if (turn.Reply is not { } reply) continue;
+            if (!turn.HasCompleteReply || turn.Reply is not { } reply) continue;
             messages.Add(new ChatMessage("user", turn.Prompt));
             messages.Add(new ChatMessage("assistant", reply));
         }

@@ -11,6 +11,11 @@ internal sealed class ChatForm : ThemedForm
     private readonly GeminiService gemini;
     private readonly HistoryStore history;
     private readonly System.Windows.Forms.Timer historyTimer = new() { Interval = 400 };
+    private readonly System.Windows.Forms.Timer streamTimer = new() { Interval = 75 };
+    private readonly System.Text.StringBuilder liveText = new();
+    private readonly Dictionary<ChatTurn, MessageRow> assistantRows = [];
+    private ChatTurn? streamingTurn;
+    private int displayedLength;
     private bool historyReady;
     private static readonly Color ProviderSurface = Color.FromArgb(228, 238, 254);
     private readonly GlyphView providerIcon = new() { Glyph = Glyph.Llama, Surface = ProviderSurface, BackColor = ProviderSurface, ForeColor = Theme.Ink, IconPadding = 1, Bounds = new Rectangle(10, 5, 33, 34) };
@@ -96,6 +101,7 @@ internal sealed class ChatForm : ThemedForm
             }
         };
         historyTimer.Tick += (_, _) => SaveHistory();
+        streamTimer.Tick += (_, _) => RefreshStreamingPreview();
         input.GotFocus += (_, _) => RefreshInput();
         input.LostFocus += (_, _) => RefreshInput();
         input.KeyDown += InputKeyDown;
@@ -402,6 +408,7 @@ internal sealed class ChatForm : ThemedForm
         transcript.AutoScrollPosition = Point.Empty;
         transcript.SuspendLayout();
         editingRow = null;
+        assistantRows.Clear();
         DisposeChildren(transcript);
         if (current.Turns.Count == 0)
         {
@@ -417,6 +424,7 @@ internal sealed class ChatForm : ThemedForm
             transcript.Controls.Add(userRow);
             string reply = turn.Reply ?? turn.Error ?? "Thinking…";
             if (turn.ReplyTruncated) reply += "\n\n[Response reached the output limit.]";
+            if (turn.ReplyInterrupted) reply += "\n\n[Response stopped.]";
             // Only the latest completed or failed turn can be regenerated without discarding later messages.
             bool canRetry = ReferenceEquals(turn, current.Turns[^1]) && (turn.Reply is not null || turn.Error is not null);
             var row = new MessageRow(reply, fromUser: false, error: turn.Error is not null,
@@ -424,10 +432,59 @@ internal sealed class ChatForm : ThemedForm
                 regenerateAction: canRetry ? () => RegenerateAsync(owner, turn) : null) { Font = messageFont };
             row.SetRegenerationEnabled(CanGenerate);
             transcript.Controls.Add(row);
+            assistantRows[turn] = row;
+            if (ReferenceEquals(current, pendingConversation) && ReferenceEquals(streamingTurn, turn))
+                row.ShowStreamingText(liveText.Length == 0 ? "Thinking…" : liveText.ToString());
         }
         ResizeRows();
         transcript.ResumeLayout(true);
         transcript.AutoScrollPosition = new Point(0, follow ? Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height) : previous);
+    }
+
+    private void RefreshStreamingPreview(bool force = false)
+    {
+        if (closing || streamingTurn is null || !ReferenceEquals(current, pendingConversation) ||
+            !assistantRows.TryGetValue(streamingTurn, out var row) || (!force && displayedLength == liveText.Length)) return;
+        bool follow = -transcript.AutoScrollPosition.Y >=
+            Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height - 8);
+        displayedLength = liveText.Length;
+        transcript.SuspendLayout();
+        try
+        {
+            int previousHeight = row.Height;
+            row.ShowStreamingText(liveText.Length == 0 ? "Thinking…" : liveText.ToString());
+            row.ResizeRow(row.Width);
+            int difference = row.Height - previousHeight;
+            if (difference != 0)
+            {
+                // Only the growing row needs measuring; move the rows below it without re-rendering their Markdown.
+                int index = transcript.Controls.IndexOf(row);
+                for (int i = index + 1; i < transcript.Controls.Count; i++)
+                    transcript.Controls[i].Top += difference;
+                transcript.AutoScrollMinSize = new Size(0, Math.Max(0, transcript.AutoScrollMinSize.Height + difference));
+            }
+        }
+        finally { transcript.ResumeLayout(true); }
+        if (follow) transcript.AutoScrollPosition = new Point(0, Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height));
+    }
+
+    private void BeginStreaming(ChatTurn turn)
+    {
+        streamingTurn = turn;
+        liveText.Clear();
+        displayedLength = -1;
+        RefreshStreamingPreview(force: true);
+        streamTimer.Start();
+    }
+
+    private void EndStreaming()
+    {
+        if (!closing) streamTimer.Stop();
+        if (!closing && streamingTurn is not null && assistantRows.TryGetValue(streamingTurn, out var row))
+            row.HideStreamingText();
+        streamingTurn = null;
+        liveText.Clear();
+        displayedLength = -1;
     }
 
     private void ScheduleRowLayout()
@@ -643,7 +700,9 @@ internal sealed class ChatForm : ThemedForm
                     reply = response.Text;
                     break;
                 default:
-                    reply = await service.SendAsync(model, owner.ContextFor(turn, editedPrompt), request.Token);
+                    BeginStreaming(turn);
+                    reply = await service.SendAsync(model, owner.ContextFor(turn, editedPrompt), request.Token,
+                        fragment => liveText.Append(fragment));
                     online = true;
                     installedModels.Add(model);
                     break;
@@ -662,6 +721,7 @@ internal sealed class ChatForm : ThemedForm
                 turn.Reply = reply;
                 turn.Error = null;
                 turn.ReplyTruncated = truncated;
+                turn.ReplyInterrupted = false;
                 if (geminiHistory is not null)
                 {
                     owner.GeminiHistory.Clear();
@@ -669,7 +729,17 @@ internal sealed class ChatForm : ThemedForm
                 }
             }
         }
-        catch (OperationCanceledException) when (request.IsCancellationRequested) { failure = "Response stopped."; }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+            if (!closing && !replacesExisting && ReferenceEquals(streamingTurn, turn) && !string.IsNullOrWhiteSpace(liveText.ToString()))
+            {
+                // The user explicitly stopped a new response. Keep the partial text, but exclude it from future context.
+                turn.Reply = liveText.ToString();
+                turn.ReplyInterrupted = true;
+                turn.Error = null;
+            }
+            else failure = "Response stopped.";
+        }
         catch (OperationCanceledException) { failure = "The model timed out. Try a shorter message."; }
         catch (HttpRequestException)
         {
@@ -689,6 +759,7 @@ internal sealed class ChatForm : ThemedForm
                 }
                 else turn.Error = failure;
             }
+            EndStreaming();
             pending = null;
             pendingConversation = null;
             regenerating = false;
@@ -698,6 +769,7 @@ internal sealed class ChatForm : ThemedForm
                 if (ReferenceEquals(owner, current) && !(editedPrompt is not null && failure is not null && editingRow is not null))
                     RenderConversation(editedPrompt is not null && failure is null ||
                         -transcript.AutoScrollPosition.Y >= Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height - 8));
+                ResizeRows();
                 RefreshInput();
                 UpdateConnectionStatus();
                 if (editedPrompt is not null || chatSearch.Query.Length > 0) RefreshChatList();
@@ -827,6 +899,7 @@ internal sealed class ChatForm : ThemedForm
         if (!disposing || resourcesDisposed) return;
         resourcesDisposed = true;
         historyTimer.Dispose();
+        streamTimer.Dispose();
         lifetime.Dispose();
         tooltips.Dispose();
         uiFont.Dispose(); brandFont.Dispose(); messageFont.Dispose(); smallFont.Dispose();

@@ -69,7 +69,7 @@ internal sealed class HistoryStore : IDisposable
             // Explicit snapshots exclude credentials and all transient UI state.
             var document = new HistoryDocument(SchemaVersion, selectedIndex,
                 conversations.Select(chat => new ConversationEntry(chat.Provider, chat.Model, chat.Draft,
-                    chat.Turns.Select(turn => new TurnEntry(turn.Prompt, turn.Reply, turn.Error, turn.ReplyTruncated)).ToArray(),
+                    chat.Turns.Select(turn => new TurnEntry(turn.Prompt, turn.Reply, turn.Error, turn.ReplyTruncated, turn.ReplyInterrupted)).ToArray(),
                     chat.GeminiHistory.ToArray(), chat.CustomTitle)).ToArray());
 
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -112,7 +112,8 @@ internal sealed class HistoryStore : IDisposable
             {
                 Reply = turn.Reply,
                 Error = turn.Reply is null ? turn.Error ?? "Response interrupted when the app closed." : null,
-                ReplyTruncated = turn.Reply is not null && turn.ReplyTruncated
+                ReplyTruncated = turn.Reply is not null && turn.ReplyTruncated,
+                ReplyInterrupted = turn.Reply is not null && turn.ReplyInterrupted
             });
         }
         conversation.GeminiHistory.AddRange(entry.GeminiHistory);
@@ -128,5 +129,5 @@ internal sealed class HistoryStore : IDisposable
 
     private sealed record HistoryDocument(int Version, int SelectedIndex, ConversationEntry?[]? Conversations);
     private sealed record ConversationEntry(ChatProvider Provider, string Model, string Draft, TurnEntry?[]? Turns, JsonElement[]? GeminiHistory, string? CustomTitle = null);
-    private sealed record TurnEntry(string Prompt, string? Reply, string? Error, bool ReplyTruncated);
+    private sealed record TurnEntry(string Prompt, string? Reply, string? Error, bool ReplyTruncated, bool ReplyInterrupted = false);
 }
