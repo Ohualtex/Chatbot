@@ -5,6 +5,7 @@ internal sealed class MessageRow : Panel
     private readonly bool fromUser;
     private readonly RoundedSurface bubble;
     private readonly Control message;
+    private readonly Label? status;
     private readonly GlyphView avatar;
     private readonly ChatButton? copy;
     private readonly ToolTip? copyTip;
@@ -16,7 +17,7 @@ internal sealed class MessageRow : Panel
     private Label? streamingPreview;
     private System.Windows.Forms.Timer? copyFeedback;
 
-    internal MessageRow(string text, bool fromUser, bool error = false, bool formatted = false, string? copyText = null, Func<Task>? regenerateAction = null, Action<MessageRow>? editAction = null)
+    internal MessageRow(string text, bool fromUser, bool error = false, bool formatted = false, string? copyText = null, Func<Task>? regenerateAction = null, Action<MessageRow>? editAction = null, string? statusText = null, Font? statusFont = null)
     {
         this.fromUser = fromUser;
         BackColor = Theme.Canvas;
@@ -41,6 +42,15 @@ internal sealed class MessageRow : Panel
             CornerRadius = 10
         };
         bubble.Controls.Add(message);
+        if (!string.IsNullOrWhiteSpace(statusText))
+        {
+            status = new Label
+            {
+                Text = statusText, Font = statusFont ?? Font, ForeColor = Theme.Muted, BackColor = bubble.Surface,
+                AutoSize = false, UseMnemonic = false, AccessibleName = "Response status"
+            };
+            bubble.Controls.Add(status);
+        }
         Controls.Add(bubble);
         Controls.Add(avatar);
         if (!string.IsNullOrWhiteSpace(copyText))
@@ -103,12 +113,18 @@ internal sealed class MessageRow : Panel
         int contentWidth = Math.Max(20, actual - horizontalPadding * 2);
         Size content = displayed is MarkdownDocumentView rich ? new Size(contentWidth, rich.MeasureHeight(contentWidth)) : TextRenderer.MeasureText(displayed.Text, displayed.Font, new Size(contentWidth, int.MaxValue), flags);
         int contentHeight = editor is not null ? editor.ResizeEditor(contentWidth) : Math.Max(displayed.Font.Height + 5, content.Height + 5);
-        int height = contentHeight + verticalPadding * 2;
+        int statusGap = LogicalToDeviceUnits(6);
+        int statusHeight = status is not null && streamingPreview is null
+            ? TextRenderer.MeasureText(status.Text, status.Font, new Size(contentWidth, int.MaxValue), flags).Height
+            : 0;
+        int height = contentHeight + verticalPadding * 2 + (statusHeight > 0 ? statusGap + statusHeight : 0);
         int x = fromUser ? width - avatarSize - gap - actual : avatarSize + gap;
         bubble.Bounds = new Rectangle(Math.Max(0, x), 0, actual, height);
         var contentBounds = new Rectangle(horizontalPadding, verticalPadding, contentWidth, contentHeight);
         if (editor is not null) editor.Bounds = contentBounds;
         else displayed.Bounds = contentBounds;
+        if (statusHeight > 0 && status is not null)
+            status.Bounds = new Rectangle(horizontalPadding, contentBounds.Bottom + statusGap, contentWidth, statusHeight);
         // Short user messages center the avatar; long ones align it with the first text line.
         int avatarY = fromUser ? Math.Clamp((height - avatarSize) / 2, 0, LogicalToDeviceUnits(13)) : LogicalToDeviceUnits(1);
         avatar.Bounds = new Rectangle(fromUser ? width - avatarSize : 0, avatarY, avatarSize, avatarSize);
@@ -141,6 +157,7 @@ internal sealed class MessageRow : Panel
                 AutoSize = false, UseMnemonic = false, TextAlign = ContentAlignment.TopLeft
             };
             message.Visible = false;
+            if (status is not null) status.Visible = false;
             if (copy is not null) copy.Visible = false;
             if (regenerate is not null) regenerate.Visible = false;
             bubble.Controls.Add(streamingPreview);
@@ -154,6 +171,7 @@ internal sealed class MessageRow : Panel
         streamingPreview.Dispose();
         streamingPreview = null;
         message.Visible = true;
+        if (status is not null) status.Visible = true;
         if (copy is not null) copy.Visible = true;
         if (regenerate is not null) regenerate.Visible = true;
     }

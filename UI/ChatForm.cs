@@ -466,13 +466,16 @@ internal sealed class ChatForm : ThemedForm
             userRow.SetEditingEnabled(CanGenerate, CanGenerate);
             transcript.Controls.Add(userRow);
             string reply = turn.Reply ?? turn.Error ?? "Thinking…";
-            if (turn.ReplyTruncated) reply += "\n\n[Response reached the output limit.]";
-            if (turn.ReplyInterrupted) reply += "\n\n[Response stopped.]";
+            // Status annotations belong to the UI, not the model's Markdown or copied code.
+            var statuses = new List<string>();
+            if (turn.ReplyTruncated) statuses.Add("Response reached the output limit.");
+            if (turn.ReplyInterrupted) statuses.Add("Response stopped.");
             // Only the latest completed or failed turn can be regenerated without discarding later messages.
             bool canRetry = ReferenceEquals(turn, current.Turns[^1]) && (turn.Reply is not null || turn.Error is not null);
             var row = new MessageRow(reply, fromUser: false, error: turn.Error is not null,
                 formatted: turn.Reply is not null, copyText: turn.Reply,
-                regenerateAction: canRetry ? () => RegenerateAsync(owner, turn) : null) { Font = messageFont };
+                regenerateAction: canRetry ? () => RegenerateAsync(owner, turn) : null,
+                statusText: string.Join("\n", statuses), statusFont: smallFont) { Font = messageFont };
             row.SetRegenerationEnabled(CanGenerate);
             transcript.Controls.Add(row);
             assistantRows[turn] = row;
