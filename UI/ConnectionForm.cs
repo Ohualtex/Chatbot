@@ -11,10 +11,12 @@ internal sealed class ConnectionForm : ThemedForm
     internal ChatProvider Provider => (provider.SelectedItem as ProviderChoice)?.Provider ?? ChatProvider.Ollama;
     internal string CloudModel => modelInput.Text.Trim();
     internal string ApiKey => keyInput.Text.Trim();
+    internal OllamaOptions LocalOptions { get; private set; }
 
     internal ConnectionForm(ChatProvider selectedProvider, string localModel, string localState,
-        Func<ChatProvider, CloudSettings> getCloudSettings, Func<Task> refresh, Func<string> getState)
+        Func<ChatProvider, CloudSettings> getCloudSettings, Func<Task> refresh, Func<string> getState, OllamaOptions? localOptions = null)
     {
+        LocalOptions = localOptions ?? OllamaOptions.Default;
         Text = "Settings";
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -36,7 +38,7 @@ internal sealed class ConnectionForm : ThemedForm
         root.Controls.Add(provider, 0, 1);
 
         var details = new Panel { Dock = DockStyle.Fill };
-        var local = CreateDetails(32, 34, 34, 46);
+        var local = CreateDetails(32, 34, 34, 46, 46);
         local.Controls.Add(new Label { Text = "Endpoint: http://127.0.0.1:11434", AutoSize = true }, 0, 0);
         local.Controls.Add(new Label { Text = $"Model: {localModel}", AutoSize = true }, 0, 1);
         var status = new Label { Text = localState, AutoSize = true, ForeColor = Theme.Muted };
@@ -52,6 +54,14 @@ internal sealed class ConnectionForm : ThemedForm
             refreshButton.Enabled = true;
         };
         local.Controls.Add(refreshButton, 0, 3);
+        var parametersButton = CreateButton("Model parameters…");
+        parametersButton.Margin = new Padding(0, 6, 0, 0);
+        parametersButton.Click += (_, _) =>
+        {
+            using var dialog = new ModelParametersForm(LocalOptions) { Font = Font };
+            if (dialog.ShowDialog(this) == DialogResult.OK) LocalOptions = dialog.Options;
+        };
+        local.Controls.Add(parametersButton, 0, 4);
 
         var cloud = CreateDetails(31, 41, 31, 41, 82);
         cloud.Controls.Add(new Label { Text = "Model ID", AutoSize = true }, 0, 0);

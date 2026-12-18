@@ -70,7 +70,8 @@ internal sealed class HistoryStore : IDisposable
             var document = new HistoryDocument(SchemaVersion, selectedIndex,
                 conversations.Select(chat => new ConversationEntry(chat.Provider, chat.Model, chat.Draft,
                     chat.Turns.Select(turn => new TurnEntry(turn.Prompt, turn.Reply, turn.Error, turn.ReplyTruncated, turn.ReplyInterrupted)).ToArray(),
-                    chat.GeminiHistory.ToArray(), chat.CustomTitle)).ToArray());
+                    chat.GeminiHistory.ToArray(), chat.CustomTitle,
+                    chat.Provider == ChatProvider.Ollama ? chat.LocalOptions : null)).ToArray());
 
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
@@ -103,6 +104,8 @@ internal sealed class HistoryStore : IDisposable
             throw new JsonException("Invalid conversation.");
 
         var conversation = new ChatConversation(entry.Provider, entry.Model) { Draft = entry.Draft, CustomTitle = string.IsNullOrWhiteSpace(entry.CustomTitle) ? null : entry.CustomTitle.Trim() };
+        if (entry.Provider == ChatProvider.Ollama && entry.LocalOptions is { IsValid: true } options)
+            conversation.LocalOptions = options;
         foreach (var turn in entry.Turns)
         {
             if (turn is null || string.IsNullOrWhiteSpace(turn.Prompt))
@@ -128,6 +131,6 @@ internal sealed class HistoryStore : IDisposable
     }
 
     private sealed record HistoryDocument(int Version, int SelectedIndex, ConversationEntry?[]? Conversations);
-    private sealed record ConversationEntry(ChatProvider Provider, string Model, string Draft, TurnEntry?[]? Turns, JsonElement[]? GeminiHistory, string? CustomTitle = null);
+    private sealed record ConversationEntry(ChatProvider Provider, string Model, string Draft, TurnEntry?[]? Turns, JsonElement[]? GeminiHistory, string? CustomTitle = null, OllamaOptions? LocalOptions = null);
     private sealed record TurnEntry(string Prompt, string? Reply, string? Error, bool ReplyTruncated, bool ReplyInterrupted = false);
 }

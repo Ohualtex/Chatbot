@@ -291,12 +291,14 @@ internal sealed class ChatForm : ThemedForm
         StartConversation(current.Provider, current.Model);
     }
 
-    private void StartConversation(ChatProvider provider, string model)
+    private void StartConversation(ChatProvider provider, string model, OllamaOptions? localOptions = null)
     {
         chatSearch.Clear();
         if (conversations.Count > 0 && current.Provider == provider && IsEmptyChat)
             conversations.Remove(current);
         var conversation = new ChatConversation(provider, model);
+        if (provider == ChatProvider.Ollama)
+            conversation.LocalOptions = localOptions ?? (current.Provider == ChatProvider.Ollama ? current.LocalOptions : OllamaOptions.Default);
         conversations.Insert(0, conversation);
         SelectConversation(conversation);
         input.Focus();
@@ -746,8 +748,8 @@ internal sealed class ChatForm : ThemedForm
                     break;
                 default:
                     BeginStreaming(turn);
-                    reply = await service.SendAsync(model, owner.ContextFor(turn, editedPrompt), request.Token,
-                        fragment => liveText.Append(fragment));
+                    (reply, truncated) = await service.SendAsync(model, owner.ContextFor(turn, editedPrompt), request.Token,
+                        fragment => liveText.Append(fragment), owner.LocalOptions);
                     online = true;
                     installedModels.Add(model);
                     break;
@@ -890,8 +892,11 @@ internal sealed class ChatForm : ThemedForm
             return provider == current.Provider ? new CloudSettings(current.Model, saved.ApiKey) : saved;
         }
 
+        OllamaOptions localOptions = UsesCloud
+            ? conversations.FirstOrDefault(chat => chat.Provider == ChatProvider.Ollama)?.LocalOptions ?? OllamaOptions.Default
+            : current.LocalOptions;
         using var dialog = new ConnectionForm(current.Provider, localModel, LocalStatus(localModel), GetCloudSettings,
-            RefreshConnectionAsync, () => LocalStatus(localModel))
+            RefreshConnectionAsync, () => LocalStatus(localModel), localOptions)
         { Font = uiFont };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
@@ -911,7 +916,12 @@ internal sealed class ChatForm : ThemedForm
         }
         else if (UsesCloud)
         {
-            StartConversation(ChatProvider.Ollama, lastLocalModel);
+            StartConversation(ChatProvider.Ollama, lastLocalModel, dialog.LocalOptions);
+        }
+        else
+        {
+            current.LocalOptions = dialog.LocalOptions;
+            SaveHistory();
         }
     }
 

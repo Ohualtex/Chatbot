@@ -40,6 +40,7 @@ internal sealed class ChatConversation(ChatProvider provider, string model)
     internal List<ChatTurn> Turns { get; } = [];
     internal List<JsonElement> GeminiHistory { get; } = [];
     internal string Draft { get; set; } = "";
+    internal OllamaOptions LocalOptions { get; set; } = OllamaOptions.Default;
     internal string? CustomTitle { get; set; }
     internal string Title
     {

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text;
+using System.Text.Json.Serialization;
 using Chatbot.Models;
 
 namespace Chatbot.Services;
@@ -20,18 +21,19 @@ internal sealed class ChatService(HttpClient client)
             .Select(model => model.Name!).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() ?? [];
     }
 
-    internal async Task<string> SendAsync(string model, IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken, Action<string>? onFragment = null)
+    internal async Task<(string Text, bool Truncated)> SendAsync(string model, IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken, Action<string>? onFragment = null, OllamaOptions? options = null)
     {
         if (string.IsNullOrWhiteSpace(model) || messages.Count == 0)
             throw new ChatServiceException("Choose a model and enter a message.");
 
+        var parameters = (options?.IsValid == true ? options : OllamaOptions.Default).ToRequestOptions();
         // ResponseHeadersRead avoids buffering the response and requires a deadline for the body, too.
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromMinutes(3));
         var token = deadline.Token;
         using var request = new HttpRequestMessage(HttpMethod.Post, "api/chat")
         {
-            Content = JsonContent.Create(new { model, messages, stream = true, options = new { num_ctx = 4096 } }, options: Json)
+            Content = JsonContent.Create(new { model, messages, stream = true, options = parameters }, options: Json)
         };
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         if (response.StatusCode == HttpStatusCode.NotFound)
@@ -41,6 +43,7 @@ internal sealed class ChatService(HttpClient client)
 
         var reply = new StringBuilder();
         bool finished = false;
+        bool truncated = false;
         try
         {
             await using var stream = await response.Content.ReadAsStreamAsync(token);
@@ -58,7 +61,12 @@ internal sealed class ChatService(HttpClient client)
                     reply.Append(fragment);
                     onFragment?.Invoke(fragment);
                 }
-                if (chunk.Done) { finished = true; break; }
+                if (chunk.Done)
+                {
+                    finished = true;
+                    truncated = chunk.DoneReason == "length";
+                    break;
+                }
             }
         }
         catch (JsonException) { throw new ChatServiceException("Ollama returned an unreadable response."); }
@@ -71,7 +79,7 @@ internal sealed class ChatService(HttpClient client)
         token.ThrowIfCancellationRequested();
         if (!finished || string.IsNullOrWhiteSpace(reply.ToString()))
             throw new ChatServiceException("Ollama did not complete a valid reply. Try again.");
-        return reply.ToString();
+        return (reply.ToString(), truncated);
     }
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response, CancellationToken cancellationToken)
@@ -90,7 +98,8 @@ internal sealed class ChatService(HttpClient client)
 
     private sealed record ModelList(ModelInfo[]? Models);
     private sealed record ModelInfo(string? Name);
-    private sealed record ChatResponse(ChatMessage? Message, bool Done, string? Error);
+    private sealed record ChatResponse(ChatMessage? Message, bool Done, string? Error,
+        [property: JsonPropertyName("done_reason")] string? DoneReason);
 }
 
 internal sealed class ChatServiceException(string message) : Exception(message);
