@@ -10,9 +10,6 @@ internal static partial class MarkdownRtf
     private static partial Regex Heading();
     [GeneratedRegex(@"^[ \t]*([-+*]|\d+[.)])[ \t]+(.+)$")]
     private static partial Regex ListItem();
-    [GeneratedRegex(@"^\s*(\x60{3,}|~{3,})(.*)$")]
-    private static partial Regex Fence();
-
     internal static string Render(string source, float fontSize)
     {
         int size = (int)Math.Round(fontSize * 2);
@@ -23,30 +20,9 @@ internal static partial class MarkdownRtf
         AddColor(Theme.Tile);
         rtf.Append('}');
         string[] lines = source.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-        string? fence = null;
         for (int i = 0; i < lines.Length; i++)
         {
             string line = lines[i];
-            var marker = Fence().Match(line);
-            if (fence is not null)
-            {
-                if (marker.Success && marker.Groups[1].Value[0] == fence[0] &&
-                    marker.Groups[1].Length >= fence.Length && string.IsNullOrWhiteSpace(marker.Groups[2].Value))
-                {
-                    fence = null;
-                    continue;
-                }
-                Paragraph(@"\li180\ri180\cbpat3", Math.Max(20, size - 4));
-                rtf.Append(@"\f1\highlight3 ");
-                Escape(rtf, line);
-                EndParagraph();
-                continue;
-            }
-            if (marker.Success)
-            {
-                fence = marker.Groups[1].Value;
-                continue;
-            }
             var heading = Heading().Match(line);
             var item = ListItem().Match(line);
             if (heading.Success)

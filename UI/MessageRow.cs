@@ -22,7 +22,7 @@ internal sealed class MessageRow : Panel
         BackColor = Theme.Canvas;
         Margin = new Padding(0, 0, 0, fromUser ? 30 : 23);
         bubble = new RoundedSurface { Surface = fromUser ? Theme.Bubble : Theme.Canvas, BackColor = Theme.Canvas, CornerRadius = 17 };
-        message = formatted && !fromUser && !error ? new MarkdownView(text) : new Label
+        message = formatted && !fromUser && !error ? new MarkdownDocumentView(text) : new Label
         {
             Text = text,
             ForeColor = error ? Theme.Error : Theme.Ink,
@@ -101,7 +101,7 @@ internal sealed class MessageRow : Panel
         Size measured = fromUser ? TextRenderer.MeasureText(displayed.Text, displayed.Font, new Size(textWidth, int.MaxValue), flags) : Size.Empty;
         int actual = editor is not null ? limit : fromUser ? Math.Min(limit, Math.Max(LogicalToDeviceUnits(75), measured.Width + horizontalPadding * 2 + 6)) : limit;
         int contentWidth = Math.Max(20, actual - horizontalPadding * 2);
-        Size content = displayed is MarkdownView rich ? new Size(contentWidth, rich.MeasureHeight(contentWidth)) : TextRenderer.MeasureText(displayed.Text, displayed.Font, new Size(contentWidth, int.MaxValue), flags);
+        Size content = displayed is MarkdownDocumentView rich ? new Size(contentWidth, rich.MeasureHeight(contentWidth)) : TextRenderer.MeasureText(displayed.Text, displayed.Font, new Size(contentWidth, int.MaxValue), flags);
         int contentHeight = editor is not null ? editor.ResizeEditor(contentWidth) : Math.Max(displayed.Font.Height + 5, content.Height + 5);
         int height = contentHeight + verticalPadding * 2;
         int x = fromUser ? width - avatarSize - gap - actual : avatarSize + gap;

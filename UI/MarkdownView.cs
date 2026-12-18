@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace Chatbot.UI;
 
-internal sealed class MarkdownView : RichTextBox
+internal sealed class MarkdownView : TranscriptRichTextBox
 {
     private readonly string source;
     private int measuredHeight;
@@ -49,7 +49,10 @@ internal sealed class MarkdownView : RichTextBox
         measuredHeight = e.NewRectangle.Height;
         base.OnContentsResized(e);
     }
+}
 
+internal class TranscriptRichTextBox : RichTextBox
+{
     protected override void WndProc(ref Message m)
     {
         // The transcript owns vertical scrolling, including when the pointer is over rich text.
@@ -68,5 +71,5 @@ internal sealed class MarkdownView : RichTextBox
     }
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
-    private static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam);
+    protected static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam);
 }
