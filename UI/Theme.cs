@@ -36,7 +36,7 @@ internal static class Theme
     }
 }
 
-internal enum Glyph { None, Spark, Chat, Plus, Gear, Send, Stop, Computer, User, Llama, Chevron, More, Search, Close }
+internal enum Glyph { None, Spark, Chat, Plus, Gear, Send, Stop, Computer, User, Llama, Chevron, More, Search, Close, Copy, Check }
 
 internal static class Glyphs
 {
@@ -137,6 +137,14 @@ internal static class Glyphs
                 graphics.DrawLine(pen, 7, 7, 17, 17);
                 graphics.DrawLine(pen, 17, 7, 7, 17);
                 break;
+            case Glyph.Copy:
+                using (var front = Theme.Rounded(new RectangleF(8, 8, 13, 13), 2))
+                    graphics.DrawPath(pen, front);
+                graphics.DrawLines(pen, [new PointF(16, 5), new PointF(16, 3), new PointF(4, 3), new PointF(3, 4), new PointF(3, 15), new PointF(5, 16)]);
+                break;
+            case Glyph.Check:
+                graphics.DrawLines(pen, [new PointF(5, 12), new PointF(10, 17), new PointF(20, 7)]);
+                break;
             case Glyph.More:
                 graphics.FillEllipse(brush, 4, 10.5f, 3, 3);
                 graphics.FillEllipse(brush, 10.5f, 10.5f, 3, 3);
@@ -199,6 +207,8 @@ internal sealed class ChatButton : Button
     internal int CornerRadius { get; set; } = 10;
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal int TrailingSpace { get; set; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal int IconSize { get; init; } = 25;
 
     internal ChatButton(string text, Glyph glyph, bool primary = false)
     {
@@ -249,7 +259,7 @@ internal sealed class ChatButton : Button
             e.Graphics.DrawPath(focus, shape);
         }
         Color ink = Enabled ? ForeColor : Color.FromArgb(157, 151, 182);
-        int iconSize = LogicalToDeviceUnits(25);
+        int iconSize = LogicalToDeviceUnits(IconSize);
         int inset = LogicalToDeviceUnits(14);
         int gap = LogicalToDeviceUnits(10);
         bool hasText = !string.IsNullOrEmpty(Text);

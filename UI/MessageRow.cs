@@ -6,8 +6,11 @@ internal sealed class MessageRow : Panel
     private readonly RoundedSurface bubble;
     private readonly Control message;
     private readonly GlyphView avatar;
+    private readonly ChatButton? copy;
+    private readonly ToolTip? copyTip;
+    private System.Windows.Forms.Timer? copyFeedback;
 
-    internal MessageRow(string text, bool fromUser, bool error = false, bool formatted = false)
+    internal MessageRow(string text, bool fromUser, bool error = false, bool formatted = false, string? copyText = null)
     {
         this.fromUser = fromUser;
         BackColor = Theme.Canvas;
@@ -34,6 +37,19 @@ internal sealed class MessageRow : Panel
         bubble.Controls.Add(message);
         Controls.Add(bubble);
         Controls.Add(avatar);
+        if (!string.IsNullOrWhiteSpace(copyText))
+        {
+            copy = new ChatButton("", Glyph.Copy)
+            {
+                AccessibleName = "Copy message", BackColor = Theme.Canvas, Surface = Theme.Canvas,
+                ForeColor = Theme.Muted, HoverSurface = Theme.Tile, PressedSurface = Theme.Selection,
+                IconSize = 18, CornerRadius = 7
+            };
+            copyTip = new ToolTip();
+            copyTip.SetToolTip(copy, "Copy message");
+            copy.Click += (_, _) => CopyMessage(copyText);
+            Controls.Add(copy);
+        }
     }
 
     internal void ResizeRow(int width)
@@ -62,6 +78,59 @@ internal sealed class MessageRow : Panel
         int avatarY = fromUser ? Math.Clamp((height - avatarSize) / 2, 0, LogicalToDeviceUnits(13)) : LogicalToDeviceUnits(1);
         avatar.Bounds = new Rectangle(fromUser ? width - avatarSize : 0, avatarY, avatarSize, avatarSize);
         Height = Math.Max(height, avatarSize + avatarY);
+        if (copy is not null)
+        {
+            int size = LogicalToDeviceUnits(30);
+            int actionX = fromUser ? bubble.Right - size : bubble.Left;
+            copy.Bounds = new Rectangle(Math.Max(0, actionX), Height + LogicalToDeviceUnits(3), size, size);
+            Height = copy.Bottom;
+        }
         ResumeLayout();
+    }
+
+    private void CopyMessage(string text)
+    {
+        if (copy is null || copyTip is null) return;
+        try
+        {
+            // Copy the source text, not the rendered RichTextBox or a status annotation.
+            Clipboard.SetText(text);
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            copyTip.Show("Clipboard is busy. Try again.", copy, 1500);
+            return;
+        }
+
+        copy.Glyph = Glyph.Check;
+        copy.ForeColor = Theme.Green;
+        copy.AccessibleName = "Message copied";
+        copyTip.SetToolTip(copy, "Copied");
+        copy.Invalidate();
+        if (copyFeedback is null)
+        {
+            copyFeedback = new System.Windows.Forms.Timer { Interval = 1400 };
+            copyFeedback.Tick += (_, _) =>
+            {
+                copyFeedback.Stop();
+                copy.Glyph = Glyph.Copy;
+                copy.ForeColor = Theme.Muted;
+                copy.AccessibleName = "Copy message";
+                copyTip.SetToolTip(copy, "Copy message");
+                copy.Invalidate();
+            };
+        }
+        copyFeedback.Stop();
+        copyFeedback.Start();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            copyFeedback?.Dispose();
+            copyTip?.Dispose();
+        }
+        base.Dispose(disposing);
     }
 }

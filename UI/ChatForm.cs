@@ -404,10 +404,10 @@ internal sealed class ChatForm : ThemedForm
         }
         foreach (var turn in current.Turns)
         {
-            transcript.Controls.Add(new MessageRow(turn.Prompt, fromUser: true) { Font = messageFont });
+            transcript.Controls.Add(new MessageRow(turn.Prompt, fromUser: true, copyText: turn.Prompt) { Font = messageFont });
             string reply = turn.Reply ?? turn.Error ?? "Thinking…";
             if (turn.ReplyTruncated) reply += "\n\n[Response reached the output limit.]";
-            transcript.Controls.Add(new MessageRow(reply, fromUser: false, error: turn.Error is not null, formatted: turn.Reply is not null) { Font = messageFont });
+            transcript.Controls.Add(new MessageRow(reply, fromUser: false, error: turn.Error is not null, formatted: turn.Reply is not null, copyText: turn.Reply) { Font = messageFont });
         }
         ResizeRows();
         transcript.ResumeLayout(true);
