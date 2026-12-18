@@ -57,6 +57,24 @@ internal sealed class ChatConversation(ChatProvider provider, string model)
         Turns.Any(turn => turn.Prompt.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
                           turn.Reply?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true);
 
+    // Gemini replays structured provider steps rather than plain assistant text.
+    // Each successfully completed turn contributes one user_input followed by its model steps.
+    internal List<JsonElement> GeminiContextBefore(ChatTurn current)
+    {
+        int index = Turns.IndexOf(current);
+        if (index < 0) throw new ArgumentException("Turn does not belong to this conversation.", nameof(current));
+        int preceding = Turns.Take(index).Count(turn => turn.Reply is not null);
+        var starts = GeminiHistory.Select((step, position) => (step, position))
+            .Where(item => item.step.TryGetProperty("type", out var type) &&
+                type.ValueKind == JsonValueKind.String && type.ValueEquals("user_input"))
+            .Select(item => item.position).ToArray();
+        if (starts.Length != Turns.Count(turn => turn.Reply is not null) ||
+            (GeminiHistory.Count > 0 && (starts.Length == 0 || starts[0] != 0)))
+            throw new InvalidOperationException("Gemini history is incomplete.");
+        int end = preceding < starts.Length ? starts[preceding] : GeminiHistory.Count;
+        return GeminiHistory.Take(end).ToList();
+    }
+
     internal List<ChatMessage> ContextFor(ChatTurn current)
     {
         // A failed or cancelled turn must not become part of the model's context.

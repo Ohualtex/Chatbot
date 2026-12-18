@@ -8,9 +8,11 @@ internal sealed class MessageRow : Panel
     private readonly GlyphView avatar;
     private readonly ChatButton? copy;
     private readonly ToolTip? copyTip;
+    private readonly ChatButton? regenerate;
+    private readonly ToolTip? regenerateTip;
     private System.Windows.Forms.Timer? copyFeedback;
 
-    internal MessageRow(string text, bool fromUser, bool error = false, bool formatted = false, string? copyText = null)
+    internal MessageRow(string text, bool fromUser, bool error = false, bool formatted = false, string? copyText = null, Func<Task>? regenerateAction = null)
     {
         this.fromUser = fromUser;
         BackColor = Theme.Canvas;
@@ -50,6 +52,19 @@ internal sealed class MessageRow : Panel
             copy.Click += (_, _) => CopyMessage(copyText);
             Controls.Add(copy);
         }
+        if (regenerateAction is not null)
+        {
+            regenerate = new ChatButton("", Glyph.Regenerate)
+            {
+                AccessibleName = "Regenerate response", BackColor = Theme.Canvas, Surface = Theme.Canvas,
+                ForeColor = Theme.Muted, HoverSurface = Theme.Tile, PressedSurface = Theme.Selection,
+                IconSize = 18, CornerRadius = 7
+            };
+            regenerateTip = new ToolTip();
+            regenerateTip.SetToolTip(regenerate, "Regenerate response");
+            regenerate.Click += async (_, _) => await regenerateAction();
+            Controls.Add(regenerate);
+        }
     }
 
     internal void ResizeRow(int width)
@@ -78,14 +93,27 @@ internal sealed class MessageRow : Panel
         int avatarY = fromUser ? Math.Clamp((height - avatarSize) / 2, 0, LogicalToDeviceUnits(13)) : LogicalToDeviceUnits(1);
         avatar.Bounds = new Rectangle(fromUser ? width - avatarSize : 0, avatarY, avatarSize, avatarSize);
         Height = Math.Max(height, avatarSize + avatarY);
-        if (copy is not null)
+        if (copy is not null || regenerate is not null)
         {
             int size = LogicalToDeviceUnits(30);
-            int actionX = fromUser ? bubble.Right - size : bubble.Left;
-            copy.Bounds = new Rectangle(Math.Max(0, actionX), Height + LogicalToDeviceUnits(3), size, size);
-            Height = copy.Bottom;
+            int gapBetweenActions = LogicalToDeviceUnits(4);
+            int actionY = Height + LogicalToDeviceUnits(3);
+            int count = (copy is null ? 0 : 1) + (regenerate is null ? 0 : 1);
+            int actionX = fromUser ? bubble.Right - count * size - (count - 1) * gapBetweenActions : bubble.Left;
+            foreach (var action in new[] { copy, regenerate })
+            {
+                if (action is null) continue;
+                action.Bounds = new Rectangle(Math.Max(0, actionX), actionY, size, size);
+                actionX += size + gapBetweenActions;
+            }
+            Height = actionY + size;
         }
         ResumeLayout();
+    }
+
+    internal void SetRegenerationEnabled(bool enabled)
+    {
+        if (regenerate is not null) regenerate.Enabled = enabled;
     }
 
     private void CopyMessage(string text)

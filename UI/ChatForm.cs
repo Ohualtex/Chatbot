@@ -45,6 +45,9 @@ internal sealed class ChatForm : ThemedForm
     private bool updatingModels;
     private CancellationTokenSource? pending;
     private ChatConversation? pendingConversation;
+    private bool regenerating;
+    private ChatConversation? noticeConversation;
+    private string? regenerationNotice;
     private bool online;
     private bool checking;
     private bool resizingRows;
@@ -407,7 +410,14 @@ internal sealed class ChatForm : ThemedForm
             transcript.Controls.Add(new MessageRow(turn.Prompt, fromUser: true, copyText: turn.Prompt) { Font = messageFont });
             string reply = turn.Reply ?? turn.Error ?? "Thinking…";
             if (turn.ReplyTruncated) reply += "\n\n[Response reached the output limit.]";
-            transcript.Controls.Add(new MessageRow(reply, fromUser: false, error: turn.Error is not null, formatted: turn.Reply is not null, copyText: turn.Reply) { Font = messageFont });
+            // Only the latest completed or failed turn can be regenerated without discarding later messages.
+            bool canRetry = ReferenceEquals(turn, current.Turns[^1]) && (turn.Reply is not null || turn.Error is not null);
+            var owner = current;
+            var row = new MessageRow(reply, fromUser: false, error: turn.Error is not null,
+                formatted: turn.Reply is not null, copyText: turn.Reply,
+                regenerateAction: canRetry ? () => RegenerateAsync(owner, turn) : null) { Font = messageFont };
+            row.SetRegenerationEnabled(CanGenerate);
+            transcript.Controls.Add(row);
         }
         ResizeRows();
         transcript.ResumeLayout(true);
@@ -535,60 +545,106 @@ internal sealed class ChatForm : ThemedForm
         tooltips.SetToolTip(connection, ready ? "Local model is ready." : online ? $"Install {current.Model} using Ollama." : "Start Ollama and refresh the connection in Settings.");
     }
 
+    private bool CanGenerate => !closing && pending is null && (!UsesCloud || CloudKey(current.Provider) is not null);
+
     private async Task SendAsync()
     {
         string prompt = input.Text.Trim();
-        if (pending is not null || string.IsNullOrWhiteSpace(prompt) || closing) return;
+        if (!CanGenerate || string.IsNullOrWhiteSpace(prompt)) return;
         var owner = current;
-        bool cloud = owner.Provider != ChatProvider.Ollama;
-        string? apiKey = CloudKey(owner.Provider);
-        if (cloud && apiKey is null) return;
         var turn = new ChatTurn(prompt);
         owner.Turns.Add(turn);
+        await GenerateAsync(owner, turn, regenerate: false);
+    }
+
+    private async Task RegenerateAsync(ChatConversation owner, ChatTurn turn)
+    {
+        if (!CanGenerate || !ReferenceEquals(owner, current) || owner.Turns.Count == 0 ||
+            !ReferenceEquals(owner.Turns[^1], turn) || (turn.Reply is null && turn.Error is null)) return;
+        await GenerateAsync(owner, turn, regenerate: true);
+    }
+
+    private async Task GenerateAsync(ChatConversation owner, ChatTurn turn, bool regenerate)
+    {
+        bool cloud = owner.Provider != ChatProvider.Ollama;
+        string? apiKey = CloudKey(owner.Provider);
         string model = owner.Model;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         pending = request;
         pendingConversation = owner;
-        input.Clear();
-        RefreshChatList();
-        RenderConversation();
+        regenerating = regenerate;
+        noticeConversation = null;
+        regenerationNotice = null;
+        if (!regenerate)
+        {
+            input.Clear();
+            RefreshChatList();
+            RenderConversation();
+            SaveHistory();
+        }
         RefreshInput();
-        SaveHistory();
+        string? failure = null;
         try
         {
+            string reply;
+            bool truncated = false;
+            List<System.Text.Json.JsonElement>? geminiHistory = null;
             switch (owner.Provider)
             {
                 case ChatProvider.OpenAi:
-                    turn.Reply = await openAi.SendAsync(apiKey!, model, owner.ContextFor(turn), request.Token);
+                    reply = await openAi.SendAsync(apiKey!, model, owner.ContextFor(turn), request.Token);
                     break;
                 case ChatProvider.Anthropic:
-                    (turn.Reply, turn.ReplyTruncated) = await anthropic.SendAsync(apiKey!, model, owner.ContextFor(turn), request.Token);
+                    (reply, truncated) = await anthropic.SendAsync(apiKey!, model, owner.ContextFor(turn), request.Token);
                     break;
                 case ChatProvider.Gemini:
-                    var reply = await gemini.SendAsync(apiKey!, model, owner.GeminiHistory, prompt, request.Token);
-                    owner.GeminiHistory.AddRange(reply.Steps);
-                    turn.Reply = reply.Text;
+                    try { geminiHistory = owner.GeminiContextBefore(turn); }
+                    catch (InvalidOperationException) { throw new ChatServiceException("Gemini conversation history is incomplete. Start a new chat."); }
+                    var response = await gemini.SendAsync(apiKey!, model, geminiHistory, turn.Prompt, request.Token);
+                    geminiHistory.AddRange(response.Steps);
+                    reply = response.Text;
                     break;
                 default:
-                    turn.Reply = await service.SendAsync(model, owner.ContextFor(turn), request.Token);
+                    reply = await service.SendAsync(model, owner.ContextFor(turn), request.Token);
                     online = true;
                     installedModels.Add(model);
                     break;
             }
+
+            // Regeneration is transactional: preserve the previously displayed reply until a new one succeeds.
+            request.Token.ThrowIfCancellationRequested();
+            turn.Reply = reply;
+            turn.Error = null;
+            turn.ReplyTruncated = truncated;
+            if (geminiHistory is not null)
+            {
+                owner.GeminiHistory.Clear();
+                owner.GeminiHistory.AddRange(geminiHistory);
+            }
         }
-        catch (OperationCanceledException) when (request.IsCancellationRequested) { turn.Error = "Response stopped."; }
-        catch (OperationCanceledException) { turn.Error = "The model timed out. Try a shorter message."; }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { failure = "Response stopped."; }
+        catch (OperationCanceledException) { failure = "The model timed out. Try a shorter message."; }
         catch (HttpRequestException)
         {
             if (!cloud) online = false;
-            turn.Error = cloud ? $"Couldn't connect to {owner.Provider.DisplayName()}. Check your internet connection and try again."
+            failure = cloud ? $"Couldn't connect to {owner.Provider.DisplayName()}. Check your internet connection and try again."
                 : "Couldn't connect to Ollama. Make sure it is running and try again.";
         }
-        catch (ChatServiceException error) { turn.Error = error.Message; }
+        catch (ChatServiceException error) { failure = error.Message; }
         finally
         {
+            if (failure is not null)
+            {
+                if (regenerate)
+                {
+                    noticeConversation = owner;
+                    regenerationNotice = turn.Reply is not null ? $"Previous response kept. {failure}" : failure;
+                }
+                else turn.Error = failure;
+            }
             pending = null;
             pendingConversation = null;
+            regenerating = false;
             if (!closing)
             {
                 if (ReferenceEquals(owner, current))
@@ -604,7 +660,8 @@ internal sealed class ChatForm : ThemedForm
     private void RefreshInput()
     {
         hint.Visible = input.TextLength == 0 && !input.Focused;
-        send.Enabled = pending is null && (!UsesCloud || CloudKey(current.Provider) is not null) && !string.IsNullOrWhiteSpace(input.Text);
+        send.Enabled = CanGenerate && !string.IsNullOrWhiteSpace(input.Text);
+        foreach (var row in transcript.Controls.OfType<MessageRow>()) row.SetRegenerationEnabled(CanGenerate);
         stop.Enabled = pending is not null;
         modelPicker.Enabled = !UsesCloud && pending is null && !checking;
         RefreshFooter();
@@ -612,10 +669,13 @@ internal sealed class ChatForm : ThemedForm
 
     private void RefreshFooter()
     {
-        string description = UsesCloud ? $"Cloud model • Messages are sent to {current.Provider.DisplayName()}"
+        bool hasNotice = ReferenceEquals(noticeConversation, current) && regenerationNotice is not null;
+        string description = regenerating && ReferenceEquals(pendingConversation, current) ? "Regenerating a response…"
+            : hasNotice ? regenerationNotice!
+            : UsesCloud ? $"Cloud model • Messages are sent to {current.Provider.DisplayName()}"
             : pending is null ? "Local model • Messages stay on this device" : "Generating a response…";
         footer.Text = history.Warning is null ? description : $"History unavailable • {description}";
-        footer.ForeColor = history.Warning is null ? Theme.Muted : Theme.Error;
+        footer.ForeColor = history.Warning is null && !hasNotice ? Theme.Muted : Theme.Error;
         tooltips.SetToolTip(footer, history.Warning ?? description);
     }
 
