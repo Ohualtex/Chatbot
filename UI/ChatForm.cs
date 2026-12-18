@@ -46,8 +46,10 @@ internal sealed class ChatForm : ThemedForm
     private CancellationTokenSource? pending;
     private ChatConversation? pendingConversation;
     private bool regenerating;
+    private bool editingRequest;
+    private MessageRow? editingRow;
     private ChatConversation? noticeConversation;
-    private string? regenerationNotice;
+    private string? generationNotice;
     private bool online;
     private bool checking;
     private bool resizingRows;
@@ -293,9 +295,9 @@ internal sealed class ChatForm : ThemedForm
         input.Text = conversation.Draft;
         RefreshModelPicker();
         UpdateConnectionStatus();
-        RefreshInput();
         RefreshChatList();
         RenderConversation();
+        RefreshInput();
         if (save) SaveHistory();
     }
 
@@ -399,6 +401,7 @@ internal sealed class ChatForm : ThemedForm
         int previous = -transcript.AutoScrollPosition.Y;
         transcript.AutoScrollPosition = Point.Empty;
         transcript.SuspendLayout();
+        editingRow = null;
         DisposeChildren(transcript);
         if (current.Turns.Count == 0)
         {
@@ -407,12 +410,15 @@ internal sealed class ChatForm : ThemedForm
         }
         foreach (var turn in current.Turns)
         {
-            transcript.Controls.Add(new MessageRow(turn.Prompt, fromUser: true, copyText: turn.Prompt) { Font = messageFont });
+            var owner = current;
+            var userRow = new MessageRow(turn.Prompt, fromUser: true, copyText: turn.Prompt,
+                editAction: row => BeginEditing(owner, turn, row)) { Font = messageFont };
+            userRow.SetEditingEnabled(CanGenerate, CanGenerate);
+            transcript.Controls.Add(userRow);
             string reply = turn.Reply ?? turn.Error ?? "Thinking…";
             if (turn.ReplyTruncated) reply += "\n\n[Response reached the output limit.]";
             // Only the latest completed or failed turn can be regenerated without discarding later messages.
             bool canRetry = ReferenceEquals(turn, current.Turns[^1]) && (turn.Reply is not null || turn.Error is not null);
-            var owner = current;
             var row = new MessageRow(reply, fromUser: false, error: turn.Error is not null,
                 formatted: turn.Reply is not null, copyText: turn.Reply,
                 regenerateAction: canRetry ? () => RegenerateAsync(owner, turn) : null) { Font = messageFont };
@@ -550,7 +556,7 @@ internal sealed class ChatForm : ThemedForm
     private async Task SendAsync()
     {
         string prompt = input.Text.Trim();
-        if (!CanGenerate || string.IsNullOrWhiteSpace(prompt)) return;
+        if (!CanGenerate || editingRow is not null || string.IsNullOrWhiteSpace(prompt)) return;
         var owner = current;
         var turn = new ChatTurn(prompt);
         owner.Turns.Add(turn);
@@ -559,12 +565,42 @@ internal sealed class ChatForm : ThemedForm
 
     private async Task RegenerateAsync(ChatConversation owner, ChatTurn turn)
     {
-        if (!CanGenerate || !ReferenceEquals(owner, current) || owner.Turns.Count == 0 ||
+        if (!CanGenerate || editingRow is not null || !ReferenceEquals(owner, current) || owner.Turns.Count == 0 ||
             !ReferenceEquals(owner.Turns[^1], turn) || (turn.Reply is null && turn.Error is null)) return;
         await GenerateAsync(owner, turn, regenerate: true);
     }
 
-    private async Task GenerateAsync(ChatConversation owner, ChatTurn turn, bool regenerate)
+    private void BeginEditing(ChatConversation owner, ChatTurn turn, MessageRow row)
+    {
+        if (!CanGenerate || editingRow is not null || !ReferenceEquals(current, owner) || !owner.Turns.Contains(turn)) return;
+        editingRow = row;
+        row.BeginEdit(turn.Prompt, !ReferenceEquals(turn, owner.Turns[^1]), smallFont,
+            prompt => EditMessageAsync(owner, turn, prompt), () => CancelEditing(row));
+        ResizeRows();
+        transcript.PerformLayout();
+        RefreshInput();
+        row.FocusEditor();
+    }
+
+    private void CancelEditing(MessageRow row)
+    {
+        if (pending is not null || !ReferenceEquals(editingRow, row)) return;
+        row.EndEdit();
+        editingRow = null;
+        ResizeRows();
+        transcript.PerformLayout();
+        RefreshInput();
+    }
+
+    private async Task EditMessageAsync(ChatConversation owner, ChatTurn turn, string prompt)
+    {
+        prompt = prompt.Trim();
+        if (!CanGenerate || editingRow is null || !ReferenceEquals(current, owner) || !owner.Turns.Contains(turn) ||
+            string.IsNullOrWhiteSpace(prompt) || prompt == turn.Prompt.Trim()) return;
+        await GenerateAsync(owner, turn, regenerate: false, editedPrompt: prompt);
+    }
+
+    private async Task GenerateAsync(ChatConversation owner, ChatTurn turn, bool regenerate, string? editedPrompt = null)
     {
         bool cloud = owner.Provider != ChatProvider.Ollama;
         string? apiKey = CloudKey(owner.Provider);
@@ -573,9 +609,11 @@ internal sealed class ChatForm : ThemedForm
         pending = request;
         pendingConversation = owner;
         regenerating = regenerate;
+        editingRequest = editedPrompt is not null;
+        bool replacesExisting = regenerate || editingRequest;
         noticeConversation = null;
-        regenerationNotice = null;
-        if (!regenerate)
+        generationNotice = null;
+        if (!replacesExisting)
         {
             input.Clear();
             RefreshChatList();
@@ -592,34 +630,43 @@ internal sealed class ChatForm : ThemedForm
             switch (owner.Provider)
             {
                 case ChatProvider.OpenAi:
-                    reply = await openAi.SendAsync(apiKey!, model, owner.ContextFor(turn), request.Token);
+                    reply = await openAi.SendAsync(apiKey!, model, owner.ContextFor(turn, editedPrompt), request.Token);
                     break;
                 case ChatProvider.Anthropic:
-                    (reply, truncated) = await anthropic.SendAsync(apiKey!, model, owner.ContextFor(turn), request.Token);
+                    (reply, truncated) = await anthropic.SendAsync(apiKey!, model, owner.ContextFor(turn, editedPrompt), request.Token);
                     break;
                 case ChatProvider.Gemini:
                     try { geminiHistory = owner.GeminiContextBefore(turn); }
                     catch (InvalidOperationException) { throw new ChatServiceException("Gemini conversation history is incomplete. Start a new chat."); }
-                    var response = await gemini.SendAsync(apiKey!, model, geminiHistory, turn.Prompt, request.Token);
+                    var response = await gemini.SendAsync(apiKey!, model, geminiHistory, editedPrompt ?? turn.Prompt, request.Token);
                     geminiHistory.AddRange(response.Steps);
                     reply = response.Text;
                     break;
                 default:
-                    reply = await service.SendAsync(model, owner.ContextFor(turn), request.Token);
+                    reply = await service.SendAsync(model, owner.ContextFor(turn, editedPrompt), request.Token);
                     online = true;
                     installedModels.Add(model);
                     break;
             }
 
-            // Regeneration is transactional: preserve the previously displayed reply until a new one succeeds.
+            // Replacement requests must not modify the old conversation until generation succeeds.
             request.Token.ThrowIfCancellationRequested();
-            turn.Reply = reply;
-            turn.Error = null;
-            turn.ReplyTruncated = truncated;
-            if (geminiHistory is not null)
+            if (editedPrompt is not null)
             {
-                owner.GeminiHistory.Clear();
-                owner.GeminiHistory.AddRange(geminiHistory);
+                var replacement = new ChatTurn(editedPrompt) { Reply = reply, ReplyTruncated = truncated };
+                if (!CommitRewind(owner, turn, replacement, geminiHistory))
+                    throw new ChatServiceException("The edited conversation could not be saved.");
+            }
+            else
+            {
+                turn.Reply = reply;
+                turn.Error = null;
+                turn.ReplyTruncated = truncated;
+                if (geminiHistory is not null)
+                {
+                    owner.GeminiHistory.Clear();
+                    owner.GeminiHistory.AddRange(geminiHistory);
+                }
             }
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { failure = "Response stopped."; }
@@ -635,33 +682,63 @@ internal sealed class ChatForm : ThemedForm
         {
             if (failure is not null)
             {
-                if (regenerate)
+                if (replacesExisting)
                 {
                     noticeConversation = owner;
-                    regenerationNotice = turn.Reply is not null ? $"Previous response kept. {failure}" : failure;
+                    generationNotice = editedPrompt is not null ? $"Original conversation kept. {failure}" : turn.Reply is not null ? $"Previous response kept. {failure}" : failure;
                 }
                 else turn.Error = failure;
             }
             pending = null;
             pendingConversation = null;
             regenerating = false;
+            editingRequest = false;
             if (!closing)
             {
-                if (ReferenceEquals(owner, current))
-                    RenderConversation(-transcript.AutoScrollPosition.Y >= Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height - 8));
+                if (ReferenceEquals(owner, current) && !(editedPrompt is not null && failure is not null && editingRow is not null))
+                    RenderConversation(editedPrompt is not null && failure is null ||
+                        -transcript.AutoScrollPosition.Y >= Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height - 8));
                 RefreshInput();
                 UpdateConnectionStatus();
-                if (chatSearch.Query.Length > 0) RefreshChatList();
+                if (editedPrompt is not null || chatSearch.Query.Length > 0) RefreshChatList();
                 SaveHistory();
             }
         }
     }
 
+    private bool CommitRewind(ChatConversation owner, ChatTurn original, ChatTurn replacement,
+        List<System.Text.Json.JsonElement>? geminiHistory)
+    {
+        int index = owner.Turns.IndexOf(original);
+        if (index < 0) return false;
+        var removedTurns = owner.Turns.Skip(index).ToArray();
+        var previousSteps = owner.GeminiHistory.ToArray();
+        owner.Turns.RemoveRange(index, removedTurns.Length);
+        owner.Turns.Add(replacement);
+        if (geminiHistory is not null)
+        {
+            owner.GeminiHistory.Clear();
+            owner.GeminiHistory.AddRange(geminiHistory);
+        }
+        // If persistence fails, restore the original suffix and provider history.
+        if (SaveHistory()) return true;
+        owner.Turns.RemoveAt(index);
+        owner.Turns.AddRange(removedTurns);
+        owner.GeminiHistory.Clear();
+        owner.GeminiHistory.AddRange(previousSteps);
+        return false;
+    }
+
     private void RefreshInput()
     {
         hint.Visible = input.TextLength == 0 && !input.Focused;
-        send.Enabled = CanGenerate && !string.IsNullOrWhiteSpace(input.Text);
-        foreach (var row in transcript.Controls.OfType<MessageRow>()) row.SetRegenerationEnabled(CanGenerate);
+        bool canStart = CanGenerate && editingRow is null;
+        send.Enabled = canStart && !string.IsNullOrWhiteSpace(input.Text);
+        foreach (var row in transcript.Controls.OfType<MessageRow>())
+        {
+            row.SetRegenerationEnabled(canStart);
+            row.SetEditingEnabled(canStart, CanGenerate);
+        }
         stop.Enabled = pending is not null;
         modelPicker.Enabled = !UsesCloud && pending is null && !checking;
         RefreshFooter();
@@ -669,9 +746,10 @@ internal sealed class ChatForm : ThemedForm
 
     private void RefreshFooter()
     {
-        bool hasNotice = ReferenceEquals(noticeConversation, current) && regenerationNotice is not null;
-        string description = regenerating && ReferenceEquals(pendingConversation, current) ? "Regenerating a response…"
-            : hasNotice ? regenerationNotice!
+        bool hasNotice = ReferenceEquals(noticeConversation, current) && generationNotice is not null;
+        string description = editingRequest && ReferenceEquals(pendingConversation, current) ? "Updating message and regenerating…"
+            : regenerating && ReferenceEquals(pendingConversation, current) ? "Regenerating a response…"
+            : hasNotice ? generationNotice!
             : UsesCloud ? $"Cloud model • Messages are sent to {current.Provider.DisplayName()}"
             : pending is null ? "Local model • Messages stay on this device" : "Generating a response…";
         footer.Text = history.Warning is null ? description : $"History unavailable • {description}";

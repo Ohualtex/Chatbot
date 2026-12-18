@@ -10,9 +10,12 @@ internal sealed class MessageRow : Panel
     private readonly ToolTip? copyTip;
     private readonly ChatButton? regenerate;
     private readonly ToolTip? regenerateTip;
+    private readonly ChatButton? edit;
+    private readonly ToolTip? editTip;
+    private MessageEditor? editor;
     private System.Windows.Forms.Timer? copyFeedback;
 
-    internal MessageRow(string text, bool fromUser, bool error = false, bool formatted = false, string? copyText = null, Func<Task>? regenerateAction = null)
+    internal MessageRow(string text, bool fromUser, bool error = false, bool formatted = false, string? copyText = null, Func<Task>? regenerateAction = null, Action<MessageRow>? editAction = null)
     {
         this.fromUser = fromUser;
         BackColor = Theme.Canvas;
@@ -65,6 +68,19 @@ internal sealed class MessageRow : Panel
             regenerate.Click += async (_, _) => await regenerateAction();
             Controls.Add(regenerate);
         }
+        if (editAction is not null)
+        {
+            edit = new ChatButton("", Glyph.Edit)
+            {
+                AccessibleName = "Edit message", BackColor = Theme.Canvas, Surface = Theme.Canvas,
+                ForeColor = Theme.Muted, HoverSurface = Theme.Tile, PressedSurface = Theme.Selection,
+                IconSize = 18, CornerRadius = 7
+            };
+            editTip = new ToolTip();
+            editTip.SetToolTip(edit, "Edit message");
+            edit.Click += (_, _) => editAction(this);
+            Controls.Add(edit);
+        }
     }
 
     internal void ResizeRow(int width)
@@ -81,26 +97,28 @@ internal sealed class MessageRow : Panel
         int textWidth = Math.Max(30, limit - horizontalPadding * 2);
         const TextFormatFlags flags = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix;
         Size measured = fromUser ? TextRenderer.MeasureText(message.Text, message.Font, new Size(textWidth, int.MaxValue), flags) : Size.Empty;
-        int actual = fromUser ? Math.Min(limit, Math.Max(LogicalToDeviceUnits(75), measured.Width + horizontalPadding * 2 + 6)) : limit;
+        int actual = editor is not null ? limit : fromUser ? Math.Min(limit, Math.Max(LogicalToDeviceUnits(75), measured.Width + horizontalPadding * 2 + 6)) : limit;
         int contentWidth = Math.Max(20, actual - horizontalPadding * 2);
         Size content = message is MarkdownView rich ? new Size(contentWidth, rich.MeasureHeight(contentWidth)) : TextRenderer.MeasureText(message.Text, message.Font, new Size(contentWidth, int.MaxValue), flags);
-        int contentHeight = Math.Max(message.Font.Height + 5, content.Height + 5);
+        int contentHeight = editor is not null ? editor.ResizeEditor(contentWidth) : Math.Max(message.Font.Height + 5, content.Height + 5);
         int height = contentHeight + verticalPadding * 2;
         int x = fromUser ? width - avatarSize - gap - actual : avatarSize + gap;
         bubble.Bounds = new Rectangle(Math.Max(0, x), 0, actual, height);
-        message.Bounds = new Rectangle(horizontalPadding, verticalPadding, contentWidth, contentHeight);
+        var contentBounds = new Rectangle(horizontalPadding, verticalPadding, contentWidth, contentHeight);
+        if (editor is not null) editor.Bounds = contentBounds;
+        else message.Bounds = contentBounds;
         // Short user messages center the avatar; long ones align it with the first text line.
         int avatarY = fromUser ? Math.Clamp((height - avatarSize) / 2, 0, LogicalToDeviceUnits(13)) : LogicalToDeviceUnits(1);
         avatar.Bounds = new Rectangle(fromUser ? width - avatarSize : 0, avatarY, avatarSize, avatarSize);
         Height = Math.Max(height, avatarSize + avatarY);
-        if (copy is not null || regenerate is not null)
+        if (editor is null && (copy is not null || regenerate is not null || edit is not null))
         {
             int size = LogicalToDeviceUnits(30);
             int gapBetweenActions = LogicalToDeviceUnits(4);
             int actionY = Height + LogicalToDeviceUnits(3);
-            int count = (copy is null ? 0 : 1) + (regenerate is null ? 0 : 1);
+            int count = (copy is null ? 0 : 1) + (regenerate is null ? 0 : 1) + (edit is null ? 0 : 1);
             int actionX = fromUser ? bubble.Right - count * size - (count - 1) * gapBetweenActions : bubble.Left;
-            foreach (var action in new[] { copy, regenerate })
+            foreach (var action in new[] { copy, regenerate, edit })
             {
                 if (action is null) continue;
                 action.Bounds = new Rectangle(Math.Max(0, actionX), actionY, size, size);
@@ -114,6 +132,34 @@ internal sealed class MessageRow : Panel
     internal void SetRegenerationEnabled(bool enabled)
     {
         if (regenerate is not null) regenerate.Enabled = enabled;
+    }
+
+    internal void SetEditingEnabled(bool canStart, bool canSubmit)
+    {
+        if (edit is not null) edit.Enabled = canStart;
+        editor?.SetAvailable(canSubmit);
+    }
+
+    internal void BeginEdit(string prompt, bool rewind, Font actionFont, Func<string, Task> submit, Action cancel)
+    {
+        if (editor is not null) return;
+        editor = new MessageEditor(prompt, rewind, actionFont, submit, cancel) { Font = message.Font };
+        message.Visible = false;
+        if (copy is not null) copy.Visible = false;
+        if (edit is not null) edit.Visible = false;
+        bubble.Controls.Add(editor);
+    }
+
+    internal void FocusEditor() => editor?.FocusInput();
+
+    internal void EndEdit()
+    {
+        if (editor is null) return;
+        editor.Dispose();
+        editor = null;
+        message.Visible = true;
+        if (copy is not null) copy.Visible = true;
+        if (edit is not null) edit.Visible = true;
     }
 
     private void CopyMessage(string text)
@@ -158,6 +204,8 @@ internal sealed class MessageRow : Panel
         {
             copyFeedback?.Dispose();
             copyTip?.Dispose();
+            regenerateTip?.Dispose();
+            editTip?.Dispose();
         }
         base.Dispose(disposing);
     }

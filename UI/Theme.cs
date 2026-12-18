@@ -36,7 +36,7 @@ internal static class Theme
     }
 }
 
-internal enum Glyph { None, Spark, Chat, Plus, Gear, Send, Stop, Computer, User, Llama, Chevron, More, Search, Close, Copy, Check, Regenerate }
+internal enum Glyph { None, Spark, Chat, Plus, Gear, Send, Stop, Computer, User, Llama, Chevron, More, Search, Close, Copy, Check, Regenerate, Edit }
 
 internal static class Glyphs
 {
@@ -141,6 +141,10 @@ internal static class Glyphs
                 using (var front = Theme.Rounded(new RectangleF(8, 8, 13, 13), 2))
                     graphics.DrawPath(pen, front);
                 graphics.DrawLines(pen, [new PointF(16, 5), new PointF(16, 3), new PointF(4, 3), new PointF(3, 4), new PointF(3, 15), new PointF(5, 16)]);
+                break;
+            case Glyph.Edit:
+                graphics.DrawPolygon(pen, [new PointF(4, 15.5f), new PointF(16.5f, 3), new PointF(21, 7.5f), new PointF(8.5f, 20), new PointF(3, 21)]);
+                graphics.DrawLine(pen, 13.5f, 6, 18, 10.5f);
                 break;
             case Glyph.Regenerate:
                 graphics.DrawArc(pen, 4, 4, 16, 16, -48, 300);

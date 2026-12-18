@@ -75,7 +75,7 @@ internal sealed class ChatConversation(ChatProvider provider, string model)
         return GeminiHistory.Take(end).ToList();
     }
 
-    internal List<ChatMessage> ContextFor(ChatTurn current)
+    internal List<ChatMessage> ContextFor(ChatTurn current, string? editedPrompt = null)
     {
         // A failed or cancelled turn must not become part of the model's context.
         var messages = new List<ChatMessage>();
@@ -86,7 +86,7 @@ internal sealed class ChatConversation(ChatProvider provider, string model)
             messages.Add(new ChatMessage("user", turn.Prompt));
             messages.Add(new ChatMessage("assistant", reply));
         }
-        messages.Add(new ChatMessage("user", current.Prompt));
+        messages.Add(new ChatMessage("user", editedPrompt ?? current.Prompt));
         return messages;
     }
 }
