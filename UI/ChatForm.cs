@@ -282,7 +282,7 @@ internal sealed class ChatForm : ThemedForm
         return saved;
     }
 
-    private bool IsEmptyChat => current.Turns.Count == 0 && current.Draft.Length == 0 && current.CustomTitle is null;
+    private bool IsEmptyChat => current.Turns.Count == 0 && current.Draft.Length == 0 && current.CustomTitle is null && current.SystemInstruction.Length == 0;
 
     private void StartConversation()
     {
@@ -357,6 +357,7 @@ internal sealed class ChatForm : ThemedForm
             ForeColor = Theme.Ink
         };
         var rename = new ToolStripMenuItem("Rename");
+        var system = new ToolStripMenuItem("System instruction…") { Enabled = CanEditSystemInstruction(conversation) };
         var export = new ToolStripMenuItem("Export…") { Enabled = CanExport(conversation) };
         var delete = new ToolStripMenuItem("Delete")
         {
@@ -364,12 +365,14 @@ internal sealed class ChatForm : ThemedForm
             Enabled = !ReferenceEquals(conversation, pendingConversation)
         };
         rename.Click += (_, _) => BeginInvoke(() => RenameConversation(conversation));
+        system.Click += (_, _) => BeginInvoke(() => EditSystemInstruction(conversation));
         export.Click += (_, _) => BeginInvoke(() => ExportConversation(conversation));
         delete.Click += (_, _) => BeginInvoke(() => DeleteConversation(conversation));
-        menu.Items.AddRange([rename, export, delete]);
+        menu.Items.AddRange([rename, system, export, delete]);
         menu.Opening += (_, _) =>
         {
             delete.Enabled = !ReferenceEquals(conversation, pendingConversation);
+            system.Enabled = CanEditSystemInstruction(conversation);
             export.Enabled = CanExport(conversation);
         };
         return menu;
@@ -398,6 +401,21 @@ internal sealed class ChatForm : ThemedForm
         if (!ConversationExporter.Save(dialog.FileName, conversation, format))
             MessageBox.Show(this, "The conversation could not be exported. Choose a writable location and try again.",
                 "Export conversation", MessageBoxButtons.OK, MessageBoxIcon.Error);
+    }
+
+    private bool CanEditSystemInstruction(ChatConversation conversation) =>
+        conversations.Contains(conversation) && !ReferenceEquals(conversation, pendingConversation);
+
+    private void EditSystemInstruction(ChatConversation conversation)
+    {
+        if (!CanEditSystemInstruction(conversation)) return;
+        using var dialog = new SystemInstructionDialog(conversation.SystemInstruction) { Font = uiFont };
+        if (dialog.ShowDialog(this) != DialogResult.OK || !CanEditSystemInstruction(conversation)) return;
+
+        string previous = conversation.SystemInstruction;
+        conversation.SystemInstruction = dialog.Instruction;
+        if (previous != conversation.SystemInstruction && !SaveHistory())
+            conversation.SystemInstruction = previous;
     }
 
     private void RenameConversation(ChatConversation conversation)
@@ -708,6 +726,7 @@ internal sealed class ChatForm : ThemedForm
         bool cloud = owner.Provider != ChatProvider.Ollama;
         string? apiKey = CloudKey(owner.Provider);
         string model = owner.Model;
+        string instruction = owner.SystemInstruction;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         pending = request;
         pendingConversation = owner;
@@ -735,19 +754,19 @@ internal sealed class ChatForm : ThemedForm
                 case ChatProvider.OpenAi:
                     BeginStreaming(turn);
                     (reply, truncated) = await openAi.SendAsync(apiKey!, model, owner.ContextFor(turn, editedPrompt), request.Token,
-                        fragment => liveText.Append(fragment), owner.CloudOptions);
+                        fragment => liveText.Append(fragment), owner.CloudOptions, instruction);
                     break;
                 case ChatProvider.Anthropic:
                     BeginStreaming(turn);
                     (reply, truncated) = await anthropic.SendAsync(apiKey!, model, owner.ContextFor(turn, editedPrompt), request.Token,
-                        fragment => liveText.Append(fragment), owner.CloudOptions);
+                        fragment => liveText.Append(fragment), owner.CloudOptions, instruction);
                     break;
                 case ChatProvider.Gemini:
                     try { geminiHistory = owner.GeminiContextBefore(turn); }
                     catch (InvalidOperationException) { throw new ChatServiceException("Gemini conversation history is incomplete. Start a new chat."); }
                     BeginStreaming(turn);
                     var response = await gemini.SendAsync(apiKey!, model, geminiHistory, editedPrompt ?? turn.Prompt, request.Token,
-                        fragment => liveText.Append(fragment), owner.CloudOptions);
+                        fragment => liveText.Append(fragment), owner.CloudOptions, instruction);
                     geminiHistory.AddRange(response.Steps);
                     reply = response.Text;
                     truncated = response.Truncated;
@@ -755,7 +774,7 @@ internal sealed class ChatForm : ThemedForm
                 default:
                     BeginStreaming(turn);
                     (reply, truncated) = await service.SendAsync(model, owner.ContextFor(turn, editedPrompt), request.Token,
-                        fragment => liveText.Append(fragment), owner.LocalOptions);
+                        fragment => liveText.Append(fragment), owner.LocalOptions, instruction);
                     online = true;
                     installedModels.Add(model);
                     break;

@@ -16,13 +16,14 @@ internal sealed class AnthropicService(HttpClient client)
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     internal async Task<(string Text, bool Truncated)> SendAsync(string apiKey, string model,
-        IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken, Action<string>? onFragment = null, CloudGenerationOptions? options = null)
+        IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken, Action<string>? onFragment = null, CloudGenerationOptions? options = null, string? systemInstruction = null)
     {
         var parameters = (options ?? CloudGenerationOptions.Default).For(ChatProvider.Anthropic, model);
         var payload = new Dictionary<string, object>
         {
             ["model"] = model, ["messages"] = messages, ["max_tokens"] = parameters.MaxOutputTokens ?? MaxOutputTokens, ["stream"] = true
         };
+        if (!string.IsNullOrWhiteSpace(systemInstruction)) payload["system"] = systemInstruction;
         if (parameters.ReasoningEffort is { } effort) payload["output_config"] = new { effort };
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint)
         {

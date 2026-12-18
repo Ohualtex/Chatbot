@@ -13,9 +13,11 @@ internal sealed class OpenAiService(HttpClient client)
     private static readonly Uri Endpoint = new("https://api.openai.com/v1/responses");
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    internal async Task<(string Text, bool Truncated)> SendAsync(string apiKey, string model, IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken, Action<string>? onFragment = null, CloudGenerationOptions? options = null)
+    internal async Task<(string Text, bool Truncated)> SendAsync(string apiKey, string model, IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken, Action<string>? onFragment = null, CloudGenerationOptions? options = null, string? systemInstruction = null)
     {
         var parameters = (options ?? CloudGenerationOptions.Default).For(ChatProvider.OpenAi, model);
+        if (!string.IsNullOrWhiteSpace(systemInstruction))
+            messages = [new ChatMessage("developer", systemInstruction), ..messages];
         var payload = new Dictionary<string, object> { ["model"] = model, ["input"] = messages, ["store"] = false, ["stream"] = true };
         if (parameters.MaxOutputTokens is { } max) payload["max_output_tokens"] = max;
         if (parameters.ReasoningEffort is { } effort) payload["reasoning"] = new { effort };

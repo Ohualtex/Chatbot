@@ -14,7 +14,7 @@ internal sealed class GeminiService(HttpClient client)
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     internal async Task<(string Text, JsonElement[] Steps, bool Truncated)> SendAsync(string apiKey, string model,
-        IReadOnlyList<JsonElement> history, string prompt, CancellationToken cancellationToken, Action<string>? onFragment = null, CloudGenerationOptions? options = null)
+        IReadOnlyList<JsonElement> history, string prompt, CancellationToken cancellationToken, Action<string>? onFragment = null, CloudGenerationOptions? options = null, string? systemInstruction = null)
     {
         var userStep = JsonSerializer.SerializeToElement(new
         {
@@ -30,6 +30,7 @@ internal sealed class GeminiService(HttpClient client)
         {
             ["model"] = model, ["store"] = false, ["stream"] = true, ["input"] = history.Append(userStep)
         };
+        if (!string.IsNullOrWhiteSpace(systemInstruction)) payload["system_instruction"] = systemInstruction;
         if (config.Count > 0) payload["generation_config"] = config;
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint)
         {

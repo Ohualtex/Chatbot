@@ -21,10 +21,13 @@ internal sealed class ChatService(HttpClient client)
             .Select(model => model.Name!).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() ?? [];
     }
 
-    internal async Task<(string Text, bool Truncated)> SendAsync(string model, IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken, Action<string>? onFragment = null, OllamaOptions? options = null)
+    internal async Task<(string Text, bool Truncated)> SendAsync(string model, IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken, Action<string>? onFragment = null, OllamaOptions? options = null, string? systemInstruction = null)
     {
         if (string.IsNullOrWhiteSpace(model) || messages.Count == 0)
             throw new ChatServiceException("Choose a model and enter a message.");
+
+        if (!string.IsNullOrWhiteSpace(systemInstruction))
+            messages = [new ChatMessage("system", systemInstruction), ..messages];
 
         var parameters = (options?.IsValid == true ? options : OllamaOptions.Default).ToRequestOptions();
         // ResponseHeadersRead avoids buffering the response and requires a deadline for the body, too.
