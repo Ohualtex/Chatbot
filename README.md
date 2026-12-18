@@ -2,13 +2,17 @@
 
 Chatbot is a Windows Forms desktop application for multi-turn conversations with local language models through Ollama and cloud models from OpenAI, Anthropic, and Google Gemini.
 
-> **Preview:** Local inference with Qwen3 4B Instruct has been verified end to end. Cloud integrations have been tested with simulated HTTP responses, including provider switching, context handling, and API errors. Live cloud requests require a valid API key.
+Local inference with Qwen3 4B Instruct has been verified end to end. Cloud integrations have been tested with simulated HTTP responses; live cloud requests require a valid API key.
 
 ## Features
 
 - Local Ollama connection with model selection and connection status.
 - OpenAI, Anthropic, and Gemini connections with editable model IDs and masked API key fields.
 - Independent conversations with provider-specific models, persistent local history, and drafts.
+- Conversation renaming, deletion, and live search across titles and messages.
+- Message copying with the original Markdown content preserved.
+- Regeneration of the latest assistant response, including retries after failed requests.
+- Inline editing of sent messages with conversation rewind.
 - Context-aware replies, including stateless Gemini conversation steps.
 - Asynchronous message requests, response cancellation, and provider-specific error feedback.
 - Basic Markdown rendering for assistant replies, including headings, emphasis, lists, and code.
@@ -64,6 +68,16 @@ dotnet run --project Chatbot.csproj --configuration Release
 - `Services/` — asynchronous HTTP clients for Ollama, OpenAI, Anthropic, and Gemini, plus local conversation storage.
 - `UI/` — windows, settings, message presentation, Markdown rendering, and shared visual components.
 - `Assets/` — application icon.
+
+## Conversation and message management
+
+Use the sidebar search to find conversations by title or message content. The three-dot menu on a conversation lets you rename or delete it.
+
+- **Copy message** — copies the original text of a user message or completed assistant response to the clipboard. Assistant responses retain their Markdown source.
+- **Regenerate response** — requests another answer to the latest user message using the preceding conversation context. The previous response is retained if the request fails or is stopped.
+- **Edit message** — opens an inline editor for a sent user message. Select **Save and resend** to request a new answer, or **Cancel** to leave the conversation unchanged. Editing an earlier message rewinds the conversation: later turns are removed only after the replacement response is successfully generated and saved.
+
+These actions work with all four supported providers. Editing and regeneration are disabled while a response is being generated.
 
 ## Conversation history
 
