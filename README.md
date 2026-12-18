@@ -17,6 +17,7 @@ Local inference with Qwen3 4B Instruct has been verified end to end. Cloud integ
 - Live streaming responses from all four providers, with cancellation and provider-specific error feedback.
 - Retention of partially generated text when a new response is stopped.
 - Configurable local and cloud model parameters stored per conversation.
+- Optional system instructions to customize the assistant's role or behavior independently in each conversation.
 - Conversation export to Markdown or plain text.
 - Markdown rendering for assistant replies, including headings, emphasis, and lists.
 - Dedicated code cards with language labels, syntax highlighting, horizontal scrolling, and code copying.
@@ -72,6 +73,16 @@ Open **Settings → Model parameters…** to configure the current conversation.
 
 Cloud reasoning settings are enabled only for the documented built-in model IDs. Custom models retain their own reasoning defaults. The available output budget may also be consumed by internal reasoning. Larger local context lengths may require more RAM or VRAM.
 
+## System instructions
+
+Open a conversation's three-dot menu and select **System instruction…** to customize how the assistant responds. For example:
+
+> Act as a C# tutor. Explain concepts with short examples and ask a follow-up question.
+
+Select **Apply** to save the instruction. Use **Clear** and then **Apply** to return to the model's default behavior. The instruction is optional and limited to 4,096 characters.
+
+Instructions are saved locally with their conversation and are not inherited by new chats. They apply to future requests, including regeneration and message editing, without changing previous messages. All four providers are supported, and instructions cannot be changed for a conversation while its response is being generated.
+
 ## Run from source
 
 Install the .NET 10 SDK (or a compatible newer SDK) on Windows, then run the following from the repository directory:
@@ -89,7 +100,7 @@ dotnet run --project Chatbot.csproj --configuration Release
 
 ## Conversation and message management
 
-Use the sidebar search to find conversations by title or message content. The three-dot menu on a conversation lets you rename, export, or delete it. Export saves the selected conversation as a Markdown (.md) or text (.txt) file, preserving messages and response status without including drafts, provider-specific internal metadata, or API keys.
+Use the sidebar search to find conversations by title or message content. The three-dot menu on a conversation lets you rename it, edit its system instruction, export it, or delete it. Export saves the selected conversation as a Markdown (.md) or text (.txt) file, preserving messages and response status without including drafts, system instructions, provider-specific internal metadata, or API keys.
 
 - **Copy message** — copies the original text of a user message or available assistant response to the clipboard. Assistant responses retain their Markdown source.
 - **Regenerate response** — requests another answer to the latest user message using the preceding conversation context. The previous response is retained if the request fails or is stopped.
@@ -105,11 +116,11 @@ Completed or stopped responses are rendered as Markdown. Fenced code blocks have
 
 ## Conversation history
 
-Conversations, replies, drafts, provider/model selections, model parameters, and the active conversation are saved automatically to `%LOCALAPPDATA%\Chatbot\conversations.json` in the local Windows user profile. History is stored as plain JSON. Each cloud provider has its own session-only API key, which must be entered again after restarting the application.
+Conversations, replies, drafts, provider/model selections, model parameters, system instructions, and the active conversation are saved automatically to `%LOCALAPPDATA%\Chatbot\conversations.json` in the local Windows user profile. History is stored as plain JSON. Each cloud provider has its own session-only API key, which must be entered again after restarting the application.
 
 A response interrupted by closing the application is marked as interrupted when restored. The application protects the previous history file during writes and disables saving for the session if a saved file cannot be read.
 
-Messages and conversation context in cloud conversations are sent to the selected provider. Cloud services may process or retain data according to their terms. Model files are managed by Ollama separately.
+Messages, system instructions, and conversation context in cloud conversations are sent to the selected provider. Cloud services may process or retain data according to their terms. Model files are managed by Ollama separately.
 
 ## Window placement
 
