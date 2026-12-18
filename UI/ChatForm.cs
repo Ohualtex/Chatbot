@@ -692,7 +692,9 @@ internal sealed class ChatForm : ThemedForm
                         fragment => liveText.Append(fragment));
                     break;
                 case ChatProvider.Anthropic:
-                    (reply, truncated) = await anthropic.SendAsync(apiKey!, model, owner.ContextFor(turn, editedPrompt), request.Token);
+                    BeginStreaming(turn);
+                    (reply, truncated) = await anthropic.SendAsync(apiKey!, model, owner.ContextFor(turn, editedPrompt), request.Token,
+                        fragment => liveText.Append(fragment));
                     break;
                 case ChatProvider.Gemini:
                     try { geminiHistory = owner.GeminiContextBefore(turn); }

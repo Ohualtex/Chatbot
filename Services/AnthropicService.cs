@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text;
 using System.Text.Json.Serialization;
 using Chatbot.Models;
 
@@ -15,16 +16,20 @@ internal sealed class AnthropicService(HttpClient client)
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     internal async Task<(string Text, bool Truncated)> SendAsync(string apiKey, string model,
-        IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken)
+        IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken, Action<string>? onFragment = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint)
         {
-            Content = JsonContent.Create(new { model, messages, max_tokens = MaxOutputTokens }, options: Json)
+            Content = JsonContent.Create(new { model, messages, max_tokens = MaxOutputTokens, stream = true }, options: Json)
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
         request.Headers.Add("anthropic-version", "2026-10-21");
 
-        using var response = await client.SendAsync(request, cancellationToken);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromMinutes(3));
+        var token = deadline.Token;
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         if (!response.IsSuccessStatusCode) throw new ChatServiceException(response.StatusCode switch
         {
             HttpStatusCode.Unauthorized => "Anthropic rejected the API key. Check it in Settings.",
@@ -36,38 +41,97 @@ internal sealed class AnthropicService(HttpClient client)
             _ => "Anthropic could not generate a reply. Try again."
         });
 
-        MessageResult? result;
+        var blocks = new SortedDictionary<int, StringBuilder>();
+        var openTextBlocks = new HashSet<int>();
+        bool started = false;
+        bool hasVisibleText = false;
+        string? stopReason = null;
         try
         {
-            result = await response.Content.ReadFromJsonAsync<MessageResult>(Json, cancellationToken);
-        }
-        catch (JsonException)
-        {
-            throw new ChatServiceException("Anthropic returned an unreadable response.");
-        }
-
-        if (result is not { Role: "assistant" })
-            throw new ChatServiceException("Anthropic returned an invalid reply.");
-
-        string reply = string.Join("\n\n", (result.Content ?? [])
-            .Where(block => block is { Type: "text" } && !string.IsNullOrWhiteSpace(block.Text))
-            .Select(block => block!.Text));
-        bool truncated = result.StopReason == "max_tokens";
-        if (reply.Length == 0)
-        {
-            string error = result.StopReason switch
+            await using var stream = await response.Content.ReadAsStreamAsync(token);
+            await foreach (var frame in ServerSentEvents.ReadAsync(stream, token))
             {
-                "max_tokens" => "Anthropic reached the output limit before producing text. Try a shorter request.",
-                "refusal" => "Claude declined this request.",
-                _ => "Anthropic returned an empty reply."
-            };
-            throw new ChatServiceException(error);
+                token.ThrowIfCancellationRequested();
+                var item = JsonSerializer.Deserialize<StreamEvent>(frame.Data, Json)
+                    ?? throw new ChatServiceException("Anthropic returned an unreadable stream event.");
+                switch (item.Type)
+                {
+                    case "message_start":
+                        if (started || item.Message?.Role != "assistant")
+                            throw new ChatServiceException("Anthropic returned an invalid reply.");
+                        started = true;
+                        stopReason = item.Message.StopReason;
+                        break;
+                    case "content_block_start":
+                        if (started && item.Index is int index && item.ContentBlock is { Type: "text" } block)
+                        {
+                            if (!blocks.TryAdd(index, new StringBuilder()))
+                                throw new ChatServiceException("Anthropic returned a duplicate content block.");
+                            openTextBlocks.Add(index);
+                            AppendText(index, block.Text);
+                        }
+                        break;
+                    case "content_block_delta":
+                        if (started && item.Index is int deltaIndex && item.Delta is { Type: "text_delta" } delta)
+                        {
+                            if (!openTextBlocks.Contains(deltaIndex))
+                                throw new ChatServiceException("Anthropic returned an invalid content delta.");
+                            AppendText(deltaIndex, delta.Text);
+                        }
+                        break;
+                    case "content_block_stop":
+                        if (item.Index is int stopIndex) openTextBlocks.Remove(stopIndex);
+                        break;
+                    case "message_delta":
+                        if (item.Delta?.StopReason is { } reason) stopReason = reason;
+                        break;
+                    case "message_stop":
+                        if (!started || stopReason is null || openTextBlocks.Count != 0)
+                            throw new ChatServiceException("Anthropic did not complete this reply. Try again.");
+
+                        string reply = string.Join("\n\n", blocks.Values.Select(text => text.ToString())
+                            .Where(text => !string.IsNullOrWhiteSpace(text)));
+                        if (reply.Length == 0)
+                        {
+                            string error = stopReason switch
+                            {
+                                "max_tokens" => "Anthropic reached the output limit before producing text. Try a shorter request.",
+                                "refusal" => "Claude declined this request.",
+                                _ => "Anthropic returned an empty reply."
+                            };
+                            throw new ChatServiceException(error);
+                        }
+                        return (reply, stopReason == "max_tokens");
+                    case "error":
+                        throw new ChatServiceException("Anthropic could not finish the reply. Try again.");
+                }
+            }
+        }
+        catch (JsonException) { throw new ChatServiceException("Anthropic returned an unreadable response."); }
+        catch (IOException)
+        {
+            token.ThrowIfCancellationRequested();
+            throw new ChatServiceException("The Anthropic response stream was interrupted.");
         }
 
-        return (reply, truncated);
+        token.ThrowIfCancellationRequested();
+        throw new ChatServiceException("Anthropic did not complete this reply. Try again.");
+
+        void AppendText(int index, string? text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            var block = blocks[index];
+            if (block.Length == 0 && hasVisibleText) onFragment?.Invoke("\n\n");
+            block.Append(text);
+            hasVisibleText = true;
+            onFragment?.Invoke(text);
+        }
     }
 
-    private sealed record MessageResult(string? Role, TextBlock?[]? Content,
-        [property: JsonPropertyName("stop_reason")] string? StopReason);
+    private sealed record StreamEvent(string? Type, int? Index, MessageStart? Message,
+        [property: JsonPropertyName("content_block")] TextBlock? ContentBlock, DeltaBlock? Delta);
+    private sealed record MessageStart(string? Role, [property: JsonPropertyName("stop_reason")] string? StopReason);
     private sealed record TextBlock(string? Type, string? Text);
+    private sealed record DeltaBlock(string? Type, string? Text,
+        [property: JsonPropertyName("stop_reason")] string? StopReason);
 }
