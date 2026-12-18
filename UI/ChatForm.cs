@@ -22,6 +22,7 @@ internal sealed class ChatForm : ThemedForm
     private readonly Font brandFont = new("Segoe UI", 19f, FontStyle.Bold);
     private readonly Font messageFont = new("Segoe UI", 15.5f);
     private readonly Font smallFont = new("Segoe UI", 11f);
+    private readonly ConversationSearch chatSearch = new();
     private readonly BufferedFlowPanel chatList = new() { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Sidebar, Margin = Padding.Empty };
     private readonly BufferedScrollPanel transcript = new() { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Canvas, Margin = Padding.Empty, Padding = new Padding(13, 27, 2, 8) };
     private readonly ComboBox modelPicker = new() { DropDownStyle = ComboBoxStyle.DropDownList, DrawMode = DrawMode.OwnerDrawFixed, FlatStyle = FlatStyle.Flat, Width = 230, ItemHeight = 26, BackColor = Color.White, ForeColor = Theme.Ink, Margin = new Padding(8, 3, 12, 3) };
@@ -98,6 +99,7 @@ internal sealed class ChatForm : ThemedForm
         stop.Click += (_, _) => pending?.Cancel();
         tooltips.SetToolTip(send, "Send message (Enter)");
         tooltips.SetToolTip(stop, "Stop response");
+        chatSearch.QueryChanged += (_, _) => RefreshChatList();
         chatList.ClientSizeChanged += (_, _) => ResizeChatList();
         transcript.ClientSizeChanged += (_, _) => ScheduleRowLayout();
         RestoreHistory();
@@ -113,10 +115,11 @@ internal sealed class ChatForm : ThemedForm
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var sidebar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, BackColor = Theme.Sidebar, Padding = new Padding(9, 25, 9, 14), Margin = Padding.Empty };
+        var sidebar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, BackColor = Theme.Sidebar, Padding = new Padding(9, 25, 9, 14), Margin = Padding.Empty };
         sidebar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
         sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
+        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
         sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
         var brand = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.Sidebar, Margin = new Padding(8, 0, 8, 0) };
@@ -128,8 +131,9 @@ internal sealed class ChatForm : ThemedForm
         settings.Click += (_, _) => ShowConnections();
         sidebar.Controls.Add(brand, 0, 0);
         sidebar.Controls.Add(newChat, 0, 1);
-        sidebar.Controls.Add(chatList, 0, 2);
-        sidebar.Controls.Add(settings, 0, 3);
+        sidebar.Controls.Add(chatSearch, 0, 2);
+        sidebar.Controls.Add(chatList, 0, 3);
+        sidebar.Controls.Add(settings, 0, 4);
 
         var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(22, 27, 22, 14), Margin = Padding.Empty, BackColor = Theme.Canvas };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -263,12 +267,14 @@ internal sealed class ChatForm : ThemedForm
 
     private void StartConversation()
     {
+        chatSearch.Clear();
         if (conversations.Count > 0 && IsEmptyChat) { input.Focus(); return; }
         StartConversation(current.Provider, current.Model);
     }
 
     private void StartConversation(ChatProvider provider, string model)
     {
+        chatSearch.Clear();
         if (conversations.Count > 0 && current.Provider == provider && IsEmptyChat)
             conversations.Remove(current);
         var conversation = new ChatConversation(provider, model);
@@ -294,11 +300,24 @@ internal sealed class ChatForm : ThemedForm
     {
         chatList.SuspendLayout();
         DisposeChildren(chatList);
-        foreach (var chat in conversations)
+        string query = chatSearch.Query;
+        foreach (var chat in conversations.Where(chat => chat.Matches(query)))
         {
             var card = new ConversationCard(chat.Title, ReferenceEquals(chat, current),
                 () => SelectConversation(chat), CreateConversationMenu(chat));
             chatList.Controls.Add(card);
+        }
+        if (chatList.Controls.Count == 0 && query.Length > 0)
+        {
+            chatList.Controls.Add(new Label
+            {
+                Text = "No matching chats",
+                Height = 60,
+                TextAlign = ContentAlignment.MiddleCenter,
+                ForeColor = Theme.Muted,
+                Font = smallFont,
+                Margin = Padding.Empty
+            });
         }
         ResizeChatList();
         chatList.ResumeLayout();
@@ -576,6 +595,7 @@ internal sealed class ChatForm : ThemedForm
                     RenderConversation(-transcript.AutoScrollPosition.Y >= Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height - 8));
                 RefreshInput();
                 UpdateConnectionStatus();
+                if (chatSearch.Query.Length > 0) RefreshChatList();
                 SaveHistory();
             }
         }

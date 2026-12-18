@@ -51,6 +51,12 @@ internal sealed class ChatConversation(ChatProvider provider, string model)
         }
     }
 
+    internal bool Matches(string query) =>
+        query.Length == 0 ||
+        Title.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
+        Turns.Any(turn => turn.Prompt.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
+                          turn.Reply?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true);
+
     internal List<ChatMessage> ContextFor(ChatTurn current)
     {
         // A failed or cancelled turn must not become part of the model's context.

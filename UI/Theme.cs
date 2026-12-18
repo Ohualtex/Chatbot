@@ -36,7 +36,7 @@ internal static class Theme
     }
 }
 
-internal enum Glyph { None, Spark, Chat, Plus, Gear, Send, Stop, Computer, User, Llama, Chevron, More }
+internal enum Glyph { None, Spark, Chat, Plus, Gear, Send, Stop, Computer, User, Llama, Chevron, More, Search, Close }
 
 internal static class Glyphs
 {
@@ -128,6 +128,14 @@ internal static class Glyphs
                 graphics.FillEllipse(brush, 13.9f, 10.1f, 1.6f, 1.9f);
                 graphics.DrawLines(pen, [new PointF(11, 12.7f), new PointF(12, 13.5f), new PointF(13, 12.7f)]);
                 graphics.DrawArc(pen, 10, 13.1f, 4, 3.0f, 8, 164);
+                break;
+            case Glyph.Search:
+                graphics.DrawEllipse(pen, 3.5f, 3.5f, 12, 12);
+                graphics.DrawLine(pen, 14, 14, 20.5f, 20.5f);
+                break;
+            case Glyph.Close:
+                graphics.DrawLine(pen, 7, 7, 17, 17);
+                graphics.DrawLine(pen, 17, 7, 7, 17);
                 break;
             case Glyph.More:
                 graphics.FillEllipse(brush, 4, 10.5f, 3, 3);
