@@ -71,7 +71,8 @@ internal sealed class HistoryStore : IDisposable
                 conversations.Select(chat => new ConversationEntry(chat.Provider, chat.Model, chat.Draft,
                     chat.Turns.Select(turn => new TurnEntry(turn.Prompt, turn.Reply, turn.Error, turn.ReplyTruncated, turn.ReplyInterrupted)).ToArray(),
                     chat.GeminiHistory.ToArray(), chat.CustomTitle,
-                    chat.Provider == ChatProvider.Ollama ? chat.LocalOptions : null)).ToArray());
+                    chat.Provider == ChatProvider.Ollama ? chat.LocalOptions : null,
+                    chat.Provider != ChatProvider.Ollama ? chat.CloudOptions.For(chat.Provider, chat.Model) : null)).ToArray());
 
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
@@ -106,6 +107,8 @@ internal sealed class HistoryStore : IDisposable
         var conversation = new ChatConversation(entry.Provider, entry.Model) { Draft = entry.Draft, CustomTitle = string.IsNullOrWhiteSpace(entry.CustomTitle) ? null : entry.CustomTitle.Trim() };
         if (entry.Provider == ChatProvider.Ollama && entry.LocalOptions is { IsValid: true } options)
             conversation.LocalOptions = options;
+        if (entry.Provider != ChatProvider.Ollama && entry.CloudOptions is { } cloudOptions)
+            conversation.CloudOptions = cloudOptions.For(entry.Provider, entry.Model);
         foreach (var turn in entry.Turns)
         {
             if (turn is null || string.IsNullOrWhiteSpace(turn.Prompt))
@@ -131,6 +134,6 @@ internal sealed class HistoryStore : IDisposable
     }
 
     private sealed record HistoryDocument(int Version, int SelectedIndex, ConversationEntry?[]? Conversations);
-    private sealed record ConversationEntry(ChatProvider Provider, string Model, string Draft, TurnEntry?[]? Turns, JsonElement[]? GeminiHistory, string? CustomTitle = null, OllamaOptions? LocalOptions = null);
+    private sealed record ConversationEntry(ChatProvider Provider, string Model, string Draft, TurnEntry?[]? Turns, JsonElement[]? GeminiHistory, string? CustomTitle = null, OllamaOptions? LocalOptions = null, CloudGenerationOptions? CloudOptions = null);
     private sealed record TurnEntry(string Prompt, string? Reply, string? Error, bool ReplyTruncated, bool ReplyInterrupted = false);
 }

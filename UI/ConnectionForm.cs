@@ -12,11 +12,15 @@ internal sealed class ConnectionForm : ThemedForm
     internal string CloudModel => modelInput.Text.Trim();
     internal string ApiKey => keyInput.Text.Trim();
     internal OllamaOptions LocalOptions { get; private set; }
+    private readonly Func<ChatProvider, CloudGenerationOptions>? getCloudOptions;
+    private readonly Dictionary<ChatProvider, CloudGenerationOptions> cloudOptionDrafts = [];
+    internal CloudGenerationOptions CloudOptions => CloudDraft().For(Provider, CloudModel);
 
     internal ConnectionForm(ChatProvider selectedProvider, string localModel, string localState,
-        Func<ChatProvider, CloudSettings> getCloudSettings, Func<Task> refresh, Func<string> getState, OllamaOptions? localOptions = null)
+        Func<ChatProvider, CloudSettings> getCloudSettings, Func<Task> refresh, Func<string> getState, OllamaOptions? localOptions = null, Func<ChatProvider, CloudGenerationOptions>? getCloudOptions = null)
     {
         LocalOptions = localOptions ?? OllamaOptions.Default;
+        this.getCloudOptions = getCloudOptions;
         Text = "Settings";
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -63,13 +67,21 @@ internal sealed class ConnectionForm : ThemedForm
         };
         local.Controls.Add(parametersButton, 0, 4);
 
-        var cloud = CreateDetails(31, 41, 31, 41, 82);
+        var cloud = CreateDetails(31, 41, 31, 41, 42, 82);
         cloud.Controls.Add(new Label { Text = "Model ID", AutoSize = true }, 0, 0);
         cloud.Controls.Add(modelInput, 0, 1);
         cloud.Controls.Add(new Label { Text = "API key", AutoSize = true }, 0, 2);
         cloud.Controls.Add(keyInput, 0, 3);
         var disclosure = new Label { Dock = DockStyle.Fill, ForeColor = Theme.Muted };
-        cloud.Controls.Add(disclosure, 0, 4);
+        var cloudParameters = CreateButton("Model parameters…");
+        cloudParameters.Margin = new Padding(0, 0, 0, 4);
+        cloudParameters.Click += (_, _) =>
+        {
+            using var dialog = new CloudModelParametersForm(Provider, CloudModel, CloudOptions) { Font = Font };
+            if (dialog.ShowDialog(this) == DialogResult.OK) cloudOptionDrafts[Provider] = dialog.Options;
+        };
+        cloud.Controls.Add(cloudParameters, 0, 4);
+        cloud.Controls.Add(disclosure, 0, 5);
         details.Controls.Add(local);
         details.Controls.Add(cloud);
         root.Controls.Add(details, 0, 2);
@@ -89,6 +101,7 @@ internal sealed class ConnectionForm : ThemedForm
             bool useCloud = Provider != ChatProvider.Ollama;
             cloud.Visible = useCloud;
             local.Visible = !useCloud;
+            cloudParameters.Enabled = useCloud && CloudModel.Length > 0;
             apply.Enabled = !useCloud || (CloudModel.Length > 0 && ApiKey.Length > 0 && ApiKey.All(c => c is >= '!' and <= '~'));
         }
 
@@ -112,6 +125,13 @@ internal sealed class ConnectionForm : ThemedForm
         keyInput.TextChanged += (_, _) => UpdateFields();
         provider.SelectedIndex = Array.IndexOf(providers, selectedProvider);
         Controls.Add(root);
+    }
+
+    private CloudGenerationOptions CloudDraft()
+    {
+        if (!cloudOptionDrafts.TryGetValue(Provider, out var options))
+            cloudOptionDrafts[Provider] = options = getCloudOptions?.Invoke(Provider) ?? CloudGenerationOptions.Default;
+        return options;
     }
 
     private sealed record ProviderChoice(ChatProvider Provider)

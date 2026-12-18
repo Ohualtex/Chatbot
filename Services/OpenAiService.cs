@@ -13,12 +13,16 @@ internal sealed class OpenAiService(HttpClient client)
     private static readonly Uri Endpoint = new("https://api.openai.com/v1/responses");
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    internal async Task<string> SendAsync(string apiKey, string model, IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken, Action<string>? onFragment = null)
+    internal async Task<(string Text, bool Truncated)> SendAsync(string apiKey, string model, IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken, Action<string>? onFragment = null, CloudGenerationOptions? options = null)
     {
+        var parameters = (options ?? CloudGenerationOptions.Default).For(ChatProvider.OpenAi, model);
+        var payload = new Dictionary<string, object> { ["model"] = model, ["input"] = messages, ["store"] = false, ["stream"] = true };
+        if (parameters.MaxOutputTokens is { } max) payload["max_output_tokens"] = max;
+        if (parameters.ReasoningEffort is { } effort) payload["reasoning"] = new { effort };
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint)
         {
             // Conversation context is supplied with each request.
-            Content = JsonContent.Create(new { model, input = messages, store = false, stream = true }, options: Json)
+            Content = JsonContent.Create(payload, options: Json)
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
 
@@ -63,8 +67,10 @@ internal sealed class OpenAiService(HttpClient client)
                         // The final response, not an individual text-part event, is authoritative.
                         if (item.Response?.Status != "completed")
                             throw new ChatServiceException("OpenAI did not complete this reply. Try again.");
-                        return ExtractReply(item.Response);
+                        return (ExtractReply(item.Response), false);
                     case "response.incomplete":
+                        if (item.Response is { Status: "incomplete", IncompleteDetails.Reason: "max_output_tokens" } limited)
+                            return (ExtractReply(limited, truncated: true), true);
                         throw new ChatServiceException("OpenAI did not complete this reply. Try a shorter conversation.");
                     case "response.failed":
                     case "error":
@@ -83,7 +89,7 @@ internal sealed class OpenAiService(HttpClient client)
         throw new ChatServiceException("OpenAI did not complete this reply. Try again.");
     }
 
-    private static string ExtractReply(ResponsesResult result)
+    private static string ExtractReply(ResponsesResult result, bool truncated = false)
     {
         var blocks = (result.Output ?? [])
             .Where(item => item?.Type == "message" && item.Role == "assistant")
@@ -97,14 +103,18 @@ internal sealed class OpenAiService(HttpClient client)
             .Where(text => !string.IsNullOrWhiteSpace(text));
 
         string reply = string.Join("\n\n", blocks);
-        return reply.Length > 0 ? reply : throw new ChatServiceException("OpenAI returned an empty reply.");
+        return reply.Length > 0 ? reply : throw new ChatServiceException(truncated
+            ? "OpenAI reached the output limit before producing text. Increase the limit or lower reasoning effort."
+            : "OpenAI returned an empty reply.");
     }
 
     private sealed record StreamEvent(string? Type, string? Delta,
         [property: JsonPropertyName("output_index")] int? OutputIndex,
         [property: JsonPropertyName("content_index")] int? ContentIndex,
         ResponsesResult? Response);
-    private sealed record ResponsesResult(string? Status, OutputItem?[]? Output);
+    private sealed record ResponsesResult(string? Status, OutputItem?[]? Output,
+        [property: JsonPropertyName("incomplete_details")] IncompleteDetails? IncompleteDetails);
+    private sealed record IncompleteDetails(string? Reason);
     private sealed record OutputItem(string? Type, string? Role, ContentPart?[]? Content);
     private sealed record ContentPart(string? Type, string? Text, string? Refusal);
 }

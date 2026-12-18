@@ -41,6 +41,7 @@ internal sealed class ChatConversation(ChatProvider provider, string model)
     internal List<JsonElement> GeminiHistory { get; } = [];
     internal string Draft { get; set; } = "";
     internal OllamaOptions LocalOptions { get; set; } = OllamaOptions.Default;
+    internal CloudGenerationOptions CloudOptions { get; set; } = CloudGenerationOptions.Default;
     internal string? CustomTitle { get; set; }
     internal string Title
     {

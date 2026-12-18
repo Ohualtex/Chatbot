@@ -291,7 +291,7 @@ internal sealed class ChatForm : ThemedForm
         StartConversation(current.Provider, current.Model);
     }
 
-    private void StartConversation(ChatProvider provider, string model, OllamaOptions? localOptions = null)
+    private void StartConversation(ChatProvider provider, string model, OllamaOptions? localOptions = null, CloudGenerationOptions? cloudOptions = null)
     {
         chatSearch.Clear();
         if (conversations.Count > 0 && current.Provider == provider && IsEmptyChat)
@@ -299,6 +299,8 @@ internal sealed class ChatForm : ThemedForm
         var conversation = new ChatConversation(provider, model);
         if (provider == ChatProvider.Ollama)
             conversation.LocalOptions = localOptions ?? (current.Provider == ChatProvider.Ollama ? current.LocalOptions : OllamaOptions.Default);
+        else
+            conversation.CloudOptions = (cloudOptions ?? (current.Provider == provider ? current.CloudOptions : CloudGenerationOptions.Default)).For(provider, model);
         conversations.Insert(0, conversation);
         SelectConversation(conversation);
         input.Focus();
@@ -729,22 +731,23 @@ internal sealed class ChatForm : ThemedForm
             {
                 case ChatProvider.OpenAi:
                     BeginStreaming(turn);
-                    reply = await openAi.SendAsync(apiKey!, model, owner.ContextFor(turn, editedPrompt), request.Token,
-                        fragment => liveText.Append(fragment));
+                    (reply, truncated) = await openAi.SendAsync(apiKey!, model, owner.ContextFor(turn, editedPrompt), request.Token,
+                        fragment => liveText.Append(fragment), owner.CloudOptions);
                     break;
                 case ChatProvider.Anthropic:
                     BeginStreaming(turn);
                     (reply, truncated) = await anthropic.SendAsync(apiKey!, model, owner.ContextFor(turn, editedPrompt), request.Token,
-                        fragment => liveText.Append(fragment));
+                        fragment => liveText.Append(fragment), owner.CloudOptions);
                     break;
                 case ChatProvider.Gemini:
                     try { geminiHistory = owner.GeminiContextBefore(turn); }
                     catch (InvalidOperationException) { throw new ChatServiceException("Gemini conversation history is incomplete. Start a new chat."); }
                     BeginStreaming(turn);
                     var response = await gemini.SendAsync(apiKey!, model, geminiHistory, editedPrompt ?? turn.Prompt, request.Token,
-                        fragment => liveText.Append(fragment));
+                        fragment => liveText.Append(fragment), owner.CloudOptions);
                     geminiHistory.AddRange(response.Steps);
                     reply = response.Text;
+                    truncated = response.Truncated;
                     break;
                 default:
                     BeginStreaming(turn);
@@ -895,8 +898,11 @@ internal sealed class ChatForm : ThemedForm
         OllamaOptions localOptions = UsesCloud
             ? conversations.FirstOrDefault(chat => chat.Provider == ChatProvider.Ollama)?.LocalOptions ?? OllamaOptions.Default
             : current.LocalOptions;
+        CloudGenerationOptions GetCloudOptions(ChatProvider provider) => provider == current.Provider
+            ? current.CloudOptions : conversations.FirstOrDefault(chat => chat.Provider == provider && chat.Model == GetCloudSettings(provider).Model)?.CloudOptions
+                ?? CloudGenerationOptions.Default;
         using var dialog = new ConnectionForm(current.Provider, localModel, LocalStatus(localModel), GetCloudSettings,
-            RefreshConnectionAsync, () => LocalStatus(localModel), localOptions)
+            RefreshConnectionAsync, () => LocalStatus(localModel), localOptions, GetCloudOptions)
         { Font = uiFont };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
@@ -907,9 +913,11 @@ internal sealed class ChatForm : ThemedForm
             cloudSettings[dialog.Provider] = new CloudSettings(dialog.CloudModel, dialog.ApiKey);
             // Entering the first key after a restart unlocks the restored conversation.
             if (dialog.Provider != current.Provider || keyReplaced || current.Model != dialog.CloudModel)
-                StartConversation(dialog.Provider, dialog.CloudModel);
+                StartConversation(dialog.Provider, dialog.CloudModel, cloudOptions: dialog.CloudOptions);
             else
             {
+                current.CloudOptions = dialog.CloudOptions;
+                SaveHistory();
                 UpdateConnectionStatus();
                 RefreshInput();
             }

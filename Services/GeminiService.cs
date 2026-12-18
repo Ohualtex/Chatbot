@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Net.Http.Headers;
 using System.Text.Json.Serialization;
+using Chatbot.Models;
 
 namespace Chatbot.Services;
 
@@ -12,8 +13,8 @@ internal sealed class GeminiService(HttpClient client)
     private static readonly Uri Endpoint = new("https://generativelanguage.googleapis.com/v1beta/interactions");
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    internal async Task<(string Text, JsonElement[] Steps)> SendAsync(string apiKey, string model,
-        IReadOnlyList<JsonElement> history, string prompt, CancellationToken cancellationToken, Action<string>? onFragment = null)
+    internal async Task<(string Text, JsonElement[] Steps, bool Truncated)> SendAsync(string apiKey, string model,
+        IReadOnlyList<JsonElement> history, string prompt, CancellationToken cancellationToken, Action<string>? onFragment = null, CloudGenerationOptions? options = null)
     {
         var userStep = JsonSerializer.SerializeToElement(new
         {
@@ -21,10 +22,19 @@ internal sealed class GeminiService(HttpClient client)
             content = new[] { new { type = "text", text = prompt } }
         }, Json);
 
+        var parameters = (options ?? CloudGenerationOptions.Default).For(ChatProvider.Gemini, model);
+        var config = new Dictionary<string, object>();
+        if (parameters.MaxOutputTokens is { } max) config["max_output_tokens"] = max;
+        if (parameters.ReasoningEffort is { } effort) config["thinking_level"] = effort;
+        var payload = new Dictionary<string, object>
+        {
+            ["model"] = model, ["store"] = false, ["stream"] = true, ["input"] = history.Append(userStep)
+        };
+        if (config.Count > 0) payload["generation_config"] = config;
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint)
         {
             // Replay the original model steps, including metadata required for stateless follow-ups.
-            Content = JsonContent.Create(new { model, store = false, stream = true, input = history.Append(userStep) }, options: Json)
+            Content = JsonContent.Create(payload, options: Json)
         };
         request.Headers.Add("x-goog-api-key", apiKey);
         request.Headers.Add("Api-Revision", "2026-05-20");
@@ -59,13 +69,16 @@ internal sealed class GeminiService(HttpClient client)
                         assembler.Stop(item.Index ?? -1);
                         break;
                     case "interaction.completed":
-                        if (item.Interaction?.Status != "completed")
+                        bool truncated = item.Interaction?.Status == "incomplete";
+                        if (item.Interaction?.Status != "completed" && !truncated)
                             throw new ChatServiceException("Gemini did not complete this reply. Try again.");
                         var steps = assembler.Complete();
                         string text = string.Join("\n\n", steps.SelectMany(VisibleText));
                         if (string.IsNullOrWhiteSpace(text))
-                            throw new ChatServiceException("Gemini returned an empty reply.");
-                        return (text, [userStep, .. steps]);
+                            throw new ChatServiceException(truncated
+                                ? "Gemini reached the output limit before producing text. Increase the limit or lower reasoning effort."
+                                : "Gemini returned an empty reply.");
+                        return (text, [userStep, .. steps], truncated);
                     case "error":
                     case "interaction.failed":
                     case "interaction.cancelled":
