@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Net.Http.Headers;
+using System.Text.Json.Serialization;
 
 namespace Chatbot.Services;
 
@@ -11,7 +13,7 @@ internal sealed class GeminiService(HttpClient client)
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     internal async Task<(string Text, JsonElement[] Steps)> SendAsync(string apiKey, string model,
-        IReadOnlyList<JsonElement> history, string prompt, CancellationToken cancellationToken)
+        IReadOnlyList<JsonElement> history, string prompt, CancellationToken cancellationToken, Action<string>? onFragment = null)
     {
         var userStep = JsonSerializer.SerializeToElement(new
         {
@@ -22,34 +24,64 @@ internal sealed class GeminiService(HttpClient client)
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint)
         {
             // Replay the original model steps, including metadata required for stateless follow-ups.
-            Content = JsonContent.Create(new { model, store = false, input = history.Append(userStep) }, options: Json)
+            Content = JsonContent.Create(new { model, store = false, stream = true, input = history.Append(userStep) }, options: Json)
         };
         request.Headers.Add("x-goog-api-key", apiKey);
         request.Headers.Add("Api-Revision", "2026-05-20");
 
-        using var response = await client.SendAsync(request, cancellationToken);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromMinutes(3));
+        var token = deadline.Token;
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         if (!response.IsSuccessStatusCode)
-            throw new ChatServiceException(await ErrorMessageAsync(response, cancellationToken));
+            throw new ChatServiceException(await ErrorMessageAsync(response, token));
 
-        Interaction? interaction;
+        var assembler = new GeminiStreamSteps(onFragment);
         try
         {
-            interaction = await response.Content.ReadFromJsonAsync<Interaction>(Json, cancellationToken);
+            await using var stream = await response.Content.ReadAsStreamAsync(token);
+            await foreach (var frame in ServerSentEvents.ReadAsync(stream, token))
+            {
+                token.ThrowIfCancellationRequested();
+                if (frame.Data == "[DONE]") break;
+                var item = JsonSerializer.Deserialize<StreamEvent>(frame.Data, Json)
+                    ?? throw new ChatServiceException("Gemini returned an unreadable stream event.");
+                switch (item.EventType)
+                {
+                    case "step.start":
+                        assembler.Start(item.Index ?? -1, item.Step);
+                        break;
+                    case "step.delta":
+                        assembler.Delta(item.Index ?? -1, item.Delta);
+                        break;
+                    case "step.stop":
+                        assembler.Stop(item.Index ?? -1);
+                        break;
+                    case "interaction.completed":
+                        if (item.Interaction?.Status != "completed")
+                            throw new ChatServiceException("Gemini did not complete this reply. Try again.");
+                        var steps = assembler.Complete();
+                        string text = string.Join("\n\n", steps.SelectMany(VisibleText));
+                        if (string.IsNullOrWhiteSpace(text))
+                            throw new ChatServiceException("Gemini returned an empty reply.");
+                        return (text, [userStep, .. steps]);
+                    case "error":
+                    case "interaction.failed":
+                    case "interaction.cancelled":
+                        throw new ChatServiceException("Gemini could not finish the reply. Try again.");
+                }
+            }
         }
-        catch (JsonException)
+        catch (JsonException) { throw new ChatServiceException("Gemini returned an unreadable response."); }
+        catch (IOException)
         {
-            throw new ChatServiceException("Gemini returned an unreadable response.");
+            token.ThrowIfCancellationRequested();
+            throw new ChatServiceException("The Gemini response stream was interrupted.");
         }
 
-        if (interaction?.Status != "completed")
-            throw new ChatServiceException("Gemini did not complete this reply. Try again.");
-
-        var steps = interaction.Steps ?? [];
-        string text = string.Join("\n\n", steps.SelectMany(VisibleText));
-        if (string.IsNullOrWhiteSpace(text))
-            throw new ChatServiceException("Gemini returned an empty reply.");
-
-        return (text, [userStep, .. steps]);
+        token.ThrowIfCancellationRequested();
+        throw new ChatServiceException("Gemini did not complete this reply. Try again.");
     }
 
     private static IEnumerable<string> VisibleText(JsonElement step)
@@ -97,7 +129,9 @@ internal sealed class GeminiService(HttpClient client)
         };
     }
 
-    private sealed record Interaction(string? Status, JsonElement[]? Steps);
+    private sealed record StreamEvent([property: JsonPropertyName("event_type")] string? EventType,
+        int? Index, JsonElement Step, JsonElement Delta, Interaction? Interaction);
+    private sealed record Interaction(string? Status);
     private sealed record ErrorEnvelope(ApiError? Error);
     private sealed record ApiError(ErrorDetail?[]? Details);
     private sealed record ErrorDetail(string? Reason);

@@ -699,7 +699,9 @@ internal sealed class ChatForm : ThemedForm
                 case ChatProvider.Gemini:
                     try { geminiHistory = owner.GeminiContextBefore(turn); }
                     catch (InvalidOperationException) { throw new ChatServiceException("Gemini conversation history is incomplete. Start a new chat."); }
-                    var response = await gemini.SendAsync(apiKey!, model, geminiHistory, editedPrompt ?? turn.Prompt, request.Token);
+                    BeginStreaming(turn);
+                    var response = await gemini.SendAsync(apiKey!, model, geminiHistory, editedPrompt ?? turn.Prompt, request.Token,
+                        fragment => liveText.Append(fragment));
                     geminiHistory.AddRange(response.Steps);
                     reply = response.Text;
                     break;
