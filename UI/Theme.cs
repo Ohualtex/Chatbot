@@ -21,6 +21,11 @@ internal static class Theme
     internal static readonly Color Tile = Color.FromArgb(237, 234, 252);
     internal static readonly Color Green = Color.FromArgb(45, 135, 68);
     internal static readonly Color Error = Color.FromArgb(177, 56, 68);
+    internal static readonly Color SyntaxKeyword = Color.FromArgb(102, 67, 177);
+    internal static readonly Color SyntaxString = Color.FromArgb(35, 116, 83);
+    internal static readonly Color SyntaxComment = Color.FromArgb(94, 99, 121);
+    internal static readonly Color SyntaxNumber = Color.FromArgb(155, 81, 27);
+    internal static readonly Color SyntaxVariable = Color.FromArgb(43, 96, 161);
 
     internal static GraphicsPath Rounded(RectangleF bounds, float radius)
     {

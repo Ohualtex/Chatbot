@@ -3,6 +3,7 @@ namespace Chatbot.UI;
 internal sealed class CodeBlockView : Panel
 {
     private readonly string source;
+    private readonly string language;
     private readonly RoundedSurface frame;
     private readonly Label languageLabel;
     private readonly ChatButton copy;
@@ -17,6 +18,7 @@ internal sealed class CodeBlockView : Panel
     internal CodeBlockView(string source, string language)
     {
         this.source = source;
+        this.language = language;
         BackColor = Theme.Canvas;
         DoubleBuffered = true;
         frame = new RoundedSurface
@@ -64,6 +66,11 @@ internal sealed class CodeBlockView : Panel
         var previous = codeFont;
         codeFont = new Font("Consolas", Math.Max(10f, Font.Size - 2f));
         code.Font = codeFont;
+        if (CodeSyntax.Supports(language))
+        {
+            code.Rtf = CodeRtf.Render(source, language, codeFont.Size);
+            code.Select(0, 0);
+        }
         previous?.Dispose();
         const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding |
             TextFormatFlags.ExpandTabs | TextFormatFlags.SingleLine;
