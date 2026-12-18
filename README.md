@@ -14,8 +14,13 @@ Local inference with Qwen3 4B Instruct has been verified end to end. Cloud integ
 - Regeneration of the latest assistant response, including retries after failed requests.
 - Inline editing of sent messages with conversation rewind.
 - Context-aware replies, including stateless Gemini conversation steps.
-- Asynchronous message requests, response cancellation, and provider-specific error feedback.
-- Basic Markdown rendering for assistant replies, including headings, emphasis, lists, and code.
+- Live streaming responses from all four providers, with cancellation and provider-specific error feedback.
+- Retention of partially generated text when a new response is stopped.
+- Configurable local and cloud model parameters stored per conversation.
+- Conversation export to Markdown or plain text.
+- Markdown rendering for assistant replies, including headings, emphasis, and lists.
+- Dedicated code cards with language labels, syntax highlighting, horizontal scrolling, and code copying.
+- Automatic restoration of the main window size, position, and maximized state.
 - Responsive conversation layout with selectable assistant text and themed native window controls.
 
 ## Supported providers
@@ -54,6 +59,19 @@ Chatbot connects to Ollama at `http://127.0.0.1:11434`. The initial model downlo
 
 Cloud requests require an internet connection and may incur API usage charges. Model availability and usage limits depend on the provider and the API account.
 
+## Model parameters
+
+Open **Settings → Model parameters…** to configure the current conversation. Defaults preserve the original model behavior, and new conversations inherit the previous settings when the provider stays the same.
+
+| Provider | Parameters |
+| --- | --- |
+| Ollama | Context length (1,024–32,768 tokens), optional temperature (0–2), optional maximum output tokens (1–16,384) |
+| OpenAI | Optional maximum output tokens (16–16,384), reasoning effort for GPT-6 Luna |
+| Anthropic | Maximum output tokens (16–16,384; default: 4,096), reasoning effort for Claude Haiku 5.5 |
+| Google Gemini | Optional maximum output tokens (16–16,384), thinking level for Gemini 3.5 Flash-Lite |
+
+Cloud reasoning settings are enabled only for the documented built-in model IDs. Custom models retain their own reasoning defaults. The available output budget may also be consumed by internal reasoning. Larger local context lengths may require more RAM or VRAM.
+
 ## Run from source
 
 Install the .NET 10 SDK (or a compatible newer SDK) on Windows, then run the following from the repository directory:
@@ -64,28 +82,38 @@ dotnet run --project Chatbot.csproj --configuration Release
 
 ## Project structure
 
-- `Models/` — conversations, provider settings, turns, and message context.
-- `Services/` — asynchronous HTTP clients for Ollama, OpenAI, Anthropic, and Gemini, plus local conversation storage.
+- `Models/` — conversations, provider/model settings, window placement, turns, and message context.
+- `Services/` — streaming HTTP clients, local conversation and window storage, and conversation export.
 - `UI/` — windows, settings, message presentation, Markdown rendering, and shared visual components.
 - `Assets/` — application icon.
 
 ## Conversation and message management
 
-Use the sidebar search to find conversations by title or message content. The three-dot menu on a conversation lets you rename or delete it.
+Use the sidebar search to find conversations by title or message content. The three-dot menu on a conversation lets you rename, export, or delete it. Export saves the selected conversation as a Markdown (.md) or text (.txt) file, preserving messages and response status without including drafts, provider-specific internal metadata, or API keys.
 
-- **Copy message** — copies the original text of a user message or completed assistant response to the clipboard. Assistant responses retain their Markdown source.
+- **Copy message** — copies the original text of a user message or available assistant response to the clipboard. Assistant responses retain their Markdown source.
 - **Regenerate response** — requests another answer to the latest user message using the preceding conversation context. The previous response is retained if the request fails or is stopped.
 - **Edit message** — opens an inline editor for a sent user message. Select **Save and resend** to request a new answer, or **Cancel** to leave the conversation unchanged. Editing an earlier message rewinds the conversation: later turns are removed only after the replacement response is successfully generated and saved.
 
 These actions work with all four supported providers. Editing and regeneration are disabled while a response is being generated.
 
+### Streaming and code
+
+Responses appear as they are generated. Select **Stop** to cancel a request. A stopped new response retains the text received so far and is excluded from the context used for future responses. Stopping a regeneration or edit preserves the original conversation. Output-limit and interruption notices are shown separately from the response text.
+
+Completed or stopped responses are rendered as Markdown. Fenced code blocks have a language label and a dedicated **Copy code** action that copies only the code. Syntax highlighting supports C#, C/C++, Java, Python, JavaScript, TypeScript, JSON, Bash, PowerShell, and SQL; other languages remain plain text.
+
 ## Conversation history
 
-Conversations, replies, drafts, provider/model selections, and the active conversation are saved automatically to `%LOCALAPPDATA%\Chatbot\conversations.json` in the local Windows user profile. History is stored as plain JSON. Each cloud provider has its own session-only API key, which must be entered again after restarting the application.
+Conversations, replies, drafts, provider/model selections, model parameters, and the active conversation are saved automatically to `%LOCALAPPDATA%\Chatbot\conversations.json` in the local Windows user profile. History is stored as plain JSON. Each cloud provider has its own session-only API key, which must be entered again after restarting the application.
 
-An incomplete response is marked as interrupted when restored. The application protects the previous history file during writes and disables saving for the session if a saved file cannot be read.
+A response interrupted by closing the application is marked as interrupted when restored. The application protects the previous history file during writes and disables saving for the session if a saved file cannot be read.
 
 Messages and conversation context in cloud conversations are sent to the selected provider. Cloud services may process or retain data according to their terms. Model files are managed by Ollama separately.
+
+## Window placement
+
+On the first launch, Chatbot opens centered at roughly 75% of the current monitor’s usable width and height. Its normal size and position, as well as its maximized state, are saved in `%LOCALAPPDATA%\Chatbot\window-placement.json` when it closes. Saved bounds are adjusted if the display configuration changes.
 
 ## Automated packaging
 
@@ -93,8 +121,10 @@ The [Windows packaging workflow](.github/workflows/package-windows.yml) builds a
 
 ## Screenshots
 
-The chat screenshot shows a live Qwen3 4B Instruct response. The cloud settings screenshot uses a masked test key.
+The chat screenshot shows a live Qwen3 4B Instruct response with a highlighted C# code block. The cloud settings screenshot uses a masked test key; the model parameters screenshot illustrates configurable output and reasoning settings.
 
 ![Chatbot with a formatted Qwen3 4B Instruct reply](docs/screenshots/chat.png)
 
 ![Gemini cloud connection settings](docs/screenshots/cloud-settings.png)
+
+![Cloud model parameters](docs/screenshots/model-parameters.png)
