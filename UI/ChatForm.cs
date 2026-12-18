@@ -10,6 +10,8 @@ internal sealed class ChatForm : ThemedForm
     private readonly AnthropicService anthropic;
     private readonly GeminiService gemini;
     private readonly HistoryStore history;
+    private readonly WindowPlacementStore? placement;
+    private FormWindowState lastRestorableState = FormWindowState.Normal;
     private readonly System.Windows.Forms.Timer historyTimer = new() { Interval = 400 };
     private readonly System.Windows.Forms.Timer streamTimer = new() { Interval = 75 };
     private readonly System.Text.StringBuilder liveText = new();
@@ -62,15 +64,16 @@ internal sealed class ChatForm : ThemedForm
     private bool closing;
     private bool resourcesDisposed;
 
-    internal ChatForm(ChatService service, OpenAiService openAi, AnthropicService anthropic, GeminiService gemini, HistoryStore history)
+    internal ChatForm(ChatService service, OpenAiService openAi, AnthropicService anthropic, GeminiService gemini, HistoryStore history, WindowPlacementStore? placement = null)
     {
         this.service = service;
         this.openAi = openAi;
         this.anthropic = anthropic;
         this.gemini = gemini;
         this.history = history;
+        this.placement = placement;
         Text = "Chatbot";
-        StartPosition = FormStartPosition.CenterScreen;
+        StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = uiFont;
         BackColor = Theme.Canvas;
@@ -116,6 +119,11 @@ internal sealed class ChatForm : ThemedForm
         RestoreHistory();
         historyReady = true;
         RefreshInput();
+        RestoreWindowPlacement();
+        Resize += (_, _) =>
+        {
+            if (WindowState != FormWindowState.Minimized) lastRestorableState = WindowState;
+        };
         Shown += async (_, _) => await RefreshConnectionAsync();
     }
 
@@ -889,10 +897,42 @@ internal sealed class ChatForm : ThemedForm
             TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
     }
 
+    private void RestoreWindowPlacement()
+    {
+        WindowPlacement? saved = placement?.Load();
+        Screen screen = Screen.FromPoint(Cursor.Position);
+        if (saved is not null)
+        {
+            Screen previous = Screen.FromRectangle(saved.Bounds);
+            if (saved.Bounds.IntersectsWith(previous.WorkingArea)) screen = previous;
+        }
+
+        Rectangle workArea = screen.WorkingArea;
+        Size intendedMinimum = MinimumSize;
+        MinimumSize = new Size(Math.Min(intendedMinimum.Width, workArea.Width),
+            Math.Min(intendedMinimum.Height, workArea.Height));
+        Bounds = WindowPlacement.ResolveBounds(workArea, MinimumSize, saved);
+        if (saved?.Maximized == true)
+        {
+            WindowState = FormWindowState.Maximized;
+            lastRestorableState = FormWindowState.Maximized;
+        }
+    }
+
+    private void SaveWindowPlacement()
+    {
+        if (placement is null) return;
+        Rectangle normalBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        bool maximized = WindowState == FormWindowState.Maximized ||
+            (WindowState == FormWindowState.Minimized && lastRestorableState == FormWindowState.Maximized);
+        placement.Save(WindowPlacement.FromBounds(normalBounds, maximized));
+    }
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         base.OnFormClosing(e);
         if (e.Cancel) return;
+        SaveWindowPlacement();
         SaveHistory();
         closing = true;
         lifetime.Cancel();
