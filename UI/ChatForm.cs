@@ -353,16 +353,47 @@ internal sealed class ChatForm : ThemedForm
             ForeColor = Theme.Ink
         };
         var rename = new ToolStripMenuItem("Rename");
+        var export = new ToolStripMenuItem("Export…") { Enabled = CanExport(conversation) };
         var delete = new ToolStripMenuItem("Delete")
         {
             ForeColor = Theme.Error,
             Enabled = !ReferenceEquals(conversation, pendingConversation)
         };
         rename.Click += (_, _) => BeginInvoke(() => RenameConversation(conversation));
+        export.Click += (_, _) => BeginInvoke(() => ExportConversation(conversation));
         delete.Click += (_, _) => BeginInvoke(() => DeleteConversation(conversation));
-        menu.Items.AddRange([rename, delete]);
-        menu.Opening += (_, _) => delete.Enabled = !ReferenceEquals(conversation, pendingConversation);
+        menu.Items.AddRange([rename, export, delete]);
+        menu.Opening += (_, _) =>
+        {
+            delete.Enabled = !ReferenceEquals(conversation, pendingConversation);
+            export.Enabled = CanExport(conversation);
+        };
         return menu;
+    }
+
+    private bool CanExport(ChatConversation conversation) =>
+        conversations.Contains(conversation) && conversation.Turns.Count > 0 && !ReferenceEquals(conversation, pendingConversation);
+
+    private void ExportConversation(ChatConversation conversation)
+    {
+        if (!CanExport(conversation)) return;
+        using var dialog = new SaveFileDialog
+        {
+            Title = "Export conversation",
+            Filter = "Markdown (*.md)|*.md|Text (*.txt)|*.txt",
+            FileName = ConversationExporter.SuggestedFileName(conversation.Title),
+            DefaultExt = "md", AddExtension = true, OverwritePrompt = true,
+            CheckPathExists = true, RestoreDirectory = true
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK || !CanExport(conversation)) return;
+
+        string extension = Path.GetExtension(dialog.FileName);
+        var format = extension.Equals(".txt", StringComparison.OrdinalIgnoreCase) ||
+            (!extension.Equals(".md", StringComparison.OrdinalIgnoreCase) && dialog.FilterIndex == 2)
+            ? ConversationExportFormat.Text : ConversationExportFormat.Markdown;
+        if (!ConversationExporter.Save(dialog.FileName, conversation, format))
+            MessageBox.Show(this, "The conversation could not be exported. Choose a writable location and try again.",
+                "Export conversation", MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
 
     private void RenameConversation(ChatConversation conversation)
