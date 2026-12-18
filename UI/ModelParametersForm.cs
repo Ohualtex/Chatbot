@@ -20,7 +20,7 @@ internal sealed class ModelParametersForm : ThemedForm
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MinimizeBox = MaximizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(540, 390);
+        ClientSize = new Size(540, 420);
         BackColor = Theme.Canvas;
         ForeColor = Theme.Ink;
 

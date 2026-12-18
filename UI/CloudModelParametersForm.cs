@@ -23,7 +23,7 @@ internal sealed class CloudModelParametersForm : ThemedForm
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MinimizeBox = MaximizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(540, 310);
+        ClientSize = new Size(540, 350);
         BackColor = Theme.Canvas;
         ForeColor = Theme.Ink;
 

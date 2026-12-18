@@ -27,7 +27,7 @@ internal sealed class ConnectionForm : ThemedForm
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MinimizeBox = MaximizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(510, 435);
+        ClientSize = new Size(510, 465);
         BackColor = Theme.Canvas;
         ForeColor = Theme.Ink;
 
@@ -67,7 +67,7 @@ internal sealed class ConnectionForm : ThemedForm
         };
         local.Controls.Add(parametersButton, 0, 4);
 
-        var cloud = CreateDetails(31, 41, 31, 41, 42, 82);
+        var cloud = CreateDetails(31, 41, 31, 41, 42, 104);
         cloud.Controls.Add(new Label { Text = "Model ID", AutoSize = true }, 0, 0);
         cloud.Controls.Add(modelInput, 0, 1);
         cloud.Controls.Add(new Label { Text = "API key", AutoSize = true }, 0, 2);
