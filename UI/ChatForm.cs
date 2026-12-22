@@ -38,8 +38,8 @@ internal sealed class ChatForm : ThemedForm
     private readonly Label footer = new() { Text = "Local model • Messages stay on this device", Dock = DockStyle.Fill, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Margin = new Padding(5, 0, 0, 0) };
     private readonly TextBox input = new() { Multiline = true, AcceptsReturn = true, BorderStyle = BorderStyle.None, BackColor = Theme.Canvas, ForeColor = Theme.Ink, Dock = DockStyle.Fill, ScrollBars = ScrollBars.None, Margin = Padding.Empty, AccessibleName = "Message" };
     private readonly Label hint = new() { Text = "Type a message…", AutoSize = true, ForeColor = Theme.Muted, BackColor = Theme.Canvas, Location = new Point(0, 2), Cursor = Cursors.IBeam };
-    private readonly ChatButton send = new("", Glyph.Send, primary: true) { AccessibleName = "Send message", Width = 54, Height = 44, BackColor = Theme.Canvas };
-    private readonly ChatButton stop = new("", Glyph.Stop) { AccessibleName = "Stop response", Width = 44, Height = 44, BackColor = Theme.Canvas, Surface = Theme.Tile };
+    private readonly ChatButton send = new("", Glyph.Send, primary: true) { AccessibleName = "Send message", Size = new Size(44, 42), BackColor = Theme.Canvas };
+    private readonly ChatButton stop = new("", Glyph.Stop) { AccessibleName = "Stop response", Size = new Size(44, 42), BackColor = Theme.Canvas, Surface = Theme.Tile, Visible = false };
     private readonly ToolTip tooltips = new();
     private ChatConversation current = new(ChatProvider.Ollama, ChatService.DefaultModel);
     private string lastLocalModel = ChatService.DefaultModel;
@@ -158,7 +158,8 @@ internal sealed class ChatForm : ThemedForm
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         body.RowStyles.Add(new RowStyle(SizeType.Absolute, 70));
         body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        body.RowStyles.Add(new RowStyle(SizeType.Absolute, 77));
+        var composerRow = new RowStyle(SizeType.Absolute, 64);
+        body.RowStyles.Add(composerRow);
         body.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
 
         var header = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = Padding.Empty, Padding = new Padding(0, 3, 0, 0) };
@@ -221,28 +222,92 @@ internal sealed class ChatForm : ThemedForm
         connection.TextChanged += (_, _) => FitHeader();
         providerLabel.TextChanged += (_, _) => FitHeader();
 
-        var composer = new RoundedSurface { Dock = DockStyle.Fill, Surface = Theme.Canvas, Outline = Theme.Accent, BackColor = Theme.Canvas, Padding = new Padding(12, 10, 9, 9), CornerRadius = 15, Margin = new Padding(0, 0, 0, 2) };
-        var composerLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = Padding.Empty, BackColor = Theme.Canvas };
+        var composer = new RoundedSurface
+        {
+            Dock = DockStyle.Fill, Surface = Theme.Canvas, Outline = Theme.Accent,
+            BackColor = Theme.Canvas, Padding = new Padding(12, 8, 8, 8),
+            CornerRadius = 15, Margin = new Padding(0, 0, 0, 2)
+        };
+        var composerLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1,
+            Margin = Padding.Empty, BackColor = Theme.Canvas
+        };
         composerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 34));
         composerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        composerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 50));
-        composerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 60));
+        composerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 52));
         composerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var chatGlyph = new GlyphView { Glyph = Glyph.Chat, Surface = Theme.Canvas, BackColor = Theme.Canvas, ForeColor = Theme.Muted, Width = 32, Height = 32, IconPadding = 3, Anchor = AnchorStyles.Top, Margin = new Padding(0, 5, 0, 0) };
-        var editor = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Canvas, Padding = new Padding(0, 3, 2, 0), Margin = Padding.Empty };
+        var chatGlyph = new GlyphView
+        {
+            Glyph = Glyph.Chat, Surface = Theme.Canvas, BackColor = Theme.Canvas, ForeColor = Theme.Muted,
+            Size = new Size(28, 28), IconPadding = 3, Anchor = AnchorStyles.Top, Margin = new Padding(0, 13, 0, 0)
+        };
+        var editor = new Panel
+        {
+            Dock = DockStyle.Fill, BackColor = Theme.Canvas, Padding = new Padding(0, 9, 4, 3),
+            Margin = Padding.Empty
+        };
         editor.Controls.Add(input);
         editor.Controls.Add(hint);
         hint.BringToFront();
-        send.Anchor = AnchorStyles.None;
-        stop.Anchor = AnchorStyles.None;
+        hint.Location = editor.DisplayRectangle.Location;
+
+        var actions = new Panel { Dock = DockStyle.Fill, Margin = new Padding(8, 0, 0, 0) };
+        send.Anchor = stop.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
+        actions.SizeChanged += (_, _) =>
+        {
+            int height = LogicalToDeviceUnits(42);
+            int top = Math.Max(0, actions.ClientSize.Height - height);
+            if (composerRow.Height <= LogicalToDeviceUnits(64)) top /= 2;
+            var bounds = new Rectangle(0, top, actions.ClientSize.Width, height);
+            send.Bounds = stop.Bounds = bounds;
+        };
+        actions.Controls.Add(send);
+        actions.Controls.Add(stop);
         composerLayout.Controls.Add(chatGlyph, 0, 0);
         composerLayout.Controls.Add(editor, 1, 0);
-        composerLayout.Controls.Add(stop, 2, 0);
-        composerLayout.Controls.Add(send, 3, 0);
+        composerLayout.Controls.Add(actions, 2, 0);
         composer.Controls.Add(composerLayout);
         body.Controls.Add(header, 0, 0);
         body.Controls.Add(transcript, 0, 1);
         body.Controls.Add(composer, 0, 2);
+
+        const int maximumLines = 6;
+        bool fittingComposer = false;
+        int measuredWidth = 0;
+        void FitComposer()
+        {
+            if (fittingComposer || !input.IsHandleCreated || input.ClientSize.Width < 1) return;
+            fittingComposer = true;
+            try
+            {
+                measuredWidth = input.ClientSize.Width;
+                // The native edit control counts visual lines, including wrapped text and trailing blank lines.
+                int lines = input.GetLineFromCharIndex(input.TextLength) + 1;
+                var scrollBars = lines > maximumLines ? ScrollBars.Vertical : ScrollBars.None;
+                if (input.ScrollBars != scrollBars)
+                    input.ScrollBars = scrollBars;
+                int padding = composer.Padding.Vertical + editor.Padding.Vertical + composer.Margin.Vertical;
+                int height = Math.Max(LogicalToDeviceUnits(64), padding + input.Font.Height * Math.Min(lines, maximumLines));
+                if ((int)composerRow.Height == height) return;
+
+                int scrollOffset = -transcript.AutoScrollPosition.Y;
+                bool follow = scrollOffset >= Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height - 8);
+                composerRow.Height = height;
+                body.PerformLayout();
+                if (follow)
+                    transcript.AutoScrollPosition = new Point(0, Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height));
+            }
+            finally { fittingComposer = false; }
+        }
+        input.HandleCreated += (_, _) => FitComposer();
+        input.TextChanged += (_, _) => FitComposer();
+        input.FontChanged += (_, _) => FitComposer();
+        input.SizeChanged += (_, _) =>
+        {
+            if (input.ClientSize.Width != measuredWidth) FitComposer();
+        };
+
         var footerRow = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 2, RowCount = 1, BackColor = Theme.Canvas };
         footerRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 27));
         footerRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -883,7 +948,10 @@ internal sealed class ChatForm : ThemedForm
             row.SetRegenerationEnabled(canStart);
             row.SetEditingEnabled(canStart, CanGenerate);
         }
-        stop.Enabled = pending is not null;
+        bool generating = pending is not null;
+        stop.Enabled = generating;
+        stop.Visible = generating;
+        send.Visible = !generating;
         modelPicker.Enabled = !UsesCloud && pending is null && !checking;
         RefreshFooter();
     }
