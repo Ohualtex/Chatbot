@@ -1257,11 +1257,13 @@ internal sealed class ChatForm : ThemedForm
         if (sender is not ComboBox picker) return;
         bool edit = e.State.HasFlag(DrawItemState.ComboBoxEdit);
         bool selected = e.State.HasFlag(DrawItemState.Selected);
-        using var fill = new SolidBrush(!edit && selected ? Theme.Selection : Color.White);
+        Color surface = !edit && selected ? Theme.Selection : Color.White;
+        if (Theme.HighContrast) surface = Theme.SystemSurface(surface);
+        using var fill = new SolidBrush(surface);
         e.Graphics.FillRectangle(fill, e.Bounds);
         if (e.Index < 0 || e.Index >= picker.Items.Count) return;
         var bounds = Rectangle.Inflate(e.Bounds, -8, 0);
-        TextRenderer.DrawText(e.Graphics, picker.GetItemText(picker.Items[e.Index]), picker.Font, bounds, Theme.Ink,
+        TextRenderer.DrawText(e.Graphics, picker.GetItemText(picker.Items[e.Index]), picker.Font, bounds, Theme.HighContrast ? Theme.SystemInk(surface) : Theme.Ink,
             TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
     }
 

@@ -15,9 +15,10 @@ internal static partial class MarkdownRtf
         int size = (int)Math.Round(fontSize * 2);
         var rtf = new StringBuilder(@"{\rtf1\ansi\ansicpg1252\uc1\deff0{\fonttbl{\f0\fswiss Segoe UI;}{\f1\fmodern Consolas;}}");
         rtf.Append(@"{\colortbl;");
-        AddColor(Theme.Ink);
-        AddColor(Theme.Accent);
-        AddColor(Theme.Tile);
+        bool contrast = Theme.HighContrast;
+        AddColor(contrast ? SystemColors.WindowText : Theme.Ink);
+        AddColor(contrast ? SystemColors.WindowText : Theme.Accent);
+        AddColor(contrast ? SystemColors.Window : Theme.Tile);
         rtf.Append('}');
         string[] lines = source.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         for (int i = 0; i < lines.Length; i++)

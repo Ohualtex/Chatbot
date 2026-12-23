@@ -149,16 +149,24 @@ internal sealed class ConversationCard : Panel
 
 internal sealed class ConversationMenuRenderer : ToolStripProfessionalRenderer
 {
-    internal ConversationMenuRenderer() : base(new MenuColors()) { RoundedEdges = true; }
+    internal ConversationMenuRenderer() : base(new MenuColors()) { RoundedEdges = !Theme.HighContrast; }
+
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+    {
+        if (Theme.HighContrast)
+            e.TextColor = !e.Item.Enabled ? SystemColors.GrayText
+                : e.Item.Selected ? SystemColors.HighlightText : SystemColors.WindowText;
+        base.OnRenderItemText(e);
+    }
 
     private sealed class MenuColors : ProfessionalColorTable
     {
-        public override Color ToolStripDropDownBackground => Theme.Canvas;
-        public override Color MenuBorder => Theme.Border;
-        public override Color MenuItemSelected => Theme.Selection;
-        public override Color MenuItemBorder => Theme.Selection;
-        public override Color ImageMarginGradientBegin => Theme.Canvas;
-        public override Color ImageMarginGradientMiddle => Theme.Canvas;
-        public override Color ImageMarginGradientEnd => Theme.Canvas;
+        public override Color ToolStripDropDownBackground => Theme.HighContrast ? SystemColors.Window : Theme.Canvas;
+        public override Color MenuBorder => Theme.HighContrast ? SystemColors.WindowText : Theme.Border;
+        public override Color MenuItemSelected => Theme.HighContrast ? SystemColors.Highlight : Theme.Selection;
+        public override Color MenuItemBorder => Theme.HighContrast ? SystemColors.Highlight : Theme.Selection;
+        public override Color ImageMarginGradientBegin => Theme.HighContrast ? SystemColors.Window : Theme.Canvas;
+        public override Color ImageMarginGradientMiddle => Theme.HighContrast ? SystemColors.Window : Theme.Canvas;
+        public override Color ImageMarginGradientEnd => Theme.HighContrast ? SystemColors.Window : Theme.Canvas;
     }
 }

@@ -27,6 +27,21 @@ internal static class Theme
     internal static readonly Color SyntaxNumber = Color.FromArgb(155, 81, 27);
     internal static readonly Color SyntaxVariable = Color.FromArgb(43, 96, 161);
 
+    internal static bool HighContrast => SystemInformation.HighContrast;
+
+    internal static Color SystemSurface(Color color)
+    {
+        if (color.IsEmpty || color.IsSystemColor || color == Color.Transparent) return color;
+        if (color == Selection || color == Accent || color == AccentHover || color == AccentPressed)
+            return SystemColors.Highlight;
+        if (color == Border || color == Muted) return SystemColors.WindowText;
+        if (color == Tile || color == Sidebar) return SystemColors.Control;
+        return SystemColors.Window;
+    }
+
+    internal static Color SystemInk(Color surface) => surface == SystemColors.Highlight ? SystemColors.HighlightText
+        : surface == SystemColors.Control ? SystemColors.ControlText : SystemColors.WindowText;
+
     internal static GraphicsPath Rounded(RectangleF bounds, float radius)
     {
         var path = new GraphicsPath();
@@ -279,14 +294,30 @@ internal sealed class ChatButton : Button
         if (Width < 2 || Height < 2) return;
         using var shape = Theme.Rounded(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), LogicalToDeviceUnits(CornerRadius));
         Color fill = !Enabled ? Theme.Tile : pressing && hovering ? PressedSurface : hovering ? HoverSurface : Surface;
+        bool contrast = Theme.HighContrast;
+        if (contrast)
+        {
+            bool accented = Enabled && (hovering || Surface == Theme.Accent || Surface == Theme.Selection || Surface == Theme.Error);
+            fill = accented ? SystemColors.Highlight : SystemColors.Control;
+        }
         using var brush = new SolidBrush(fill);
         e.Graphics.FillPath(brush, shape);
+        if (contrast)
+        {
+            using var edge = new Pen(Enabled ? Theme.SystemInk(fill) : SystemColors.GrayText);
+            e.Graphics.DrawPath(edge, shape);
+        }
         if (Focused && !pointerFocus && base.ShowFocusCues)
         {
-            using var focus = new Pen(Theme.Accent, 1.5f);
-            e.Graphics.DrawPath(focus, shape);
+            using var focus = new Pen(contrast ? Theme.SystemInk(fill) : Theme.Accent, 1.5f);
+            if (contrast && Width > 8 && Height > 8)
+                e.Graphics.DrawRectangle(focus, 3, 3, Width - 7, Height - 7);
+            else
+                e.Graphics.DrawPath(focus, shape);
         }
-        Color ink = Enabled ? ForeColor : Color.FromArgb(157, 151, 182);
+        Color ink = contrast
+            ? (Enabled ? Theme.SystemInk(fill) : SystemColors.GrayText)
+            : (Enabled ? ForeColor : Color.FromArgb(157, 151, 182));
         int iconSize = LogicalToDeviceUnits(IconSize);
         int inset = LogicalToDeviceUnits(ContentInset);
         int gap = LogicalToDeviceUnits(IconGap);
@@ -323,10 +354,13 @@ internal sealed class GlyphView : Control
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         if (Width < 2 || Height < 2) return;
         using var path = Theme.Rounded(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), LogicalToDeviceUnits(CornerRadius));
-        using var fill = new SolidBrush(Surface);
+        bool contrast = Theme.HighContrast;
+        Color background = contrast ? Theme.SystemSurface(Surface) : Surface;
+        using var fill = new SolidBrush(background);
         e.Graphics.FillPath(fill, path);
         int pad = LogicalToDeviceUnits(IconPadding);
-        Glyphs.Draw(e.Graphics, Glyph, Rectangle.Inflate(ClientRectangle, -pad, -pad), ForeColor);
+        Glyphs.Draw(e.Graphics, Glyph, Rectangle.Inflate(ClientRectangle, -pad, -pad),
+            contrast ? Theme.SystemInk(background) : ForeColor);
     }
 }
 
@@ -344,11 +378,13 @@ internal sealed class RoundedSurface : Panel
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         if (Width < 2 || Height < 2) return;
         using var path = Theme.Rounded(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), LogicalToDeviceUnits(CornerRadius));
-        using var fill = new SolidBrush(Surface);
+        bool contrast = Theme.HighContrast;
+        Color background = contrast ? Theme.SystemSurface(Surface) : Surface;
+        using var fill = new SolidBrush(background);
         e.Graphics.FillPath(fill, path);
-        if (!Outline.IsEmpty)
+        if (!Outline.IsEmpty || (contrast && Surface == Theme.Bubble))
         {
-            using var outline = new Pen(Outline);
+            using var outline = new Pen(contrast ? Theme.SystemInk(background) : Outline);
             e.Graphics.DrawPath(outline, path);
         }
     }

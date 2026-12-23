@@ -85,7 +85,7 @@ internal sealed class ThemedScrollHost : Panel
         if (IsDisposed || Disposing) return;
         int gutter = horizontal ? viewport.Height - viewport.ClientSize.Height : viewport.Width - viewport.ClientSize.Width;
         bool visible = viewport.Visible && (panel?.VerticalScroll.Visible ?? viewport.IsHandleCreated)
-            && gutter > 0 && !SystemInformation.HighContrast;
+            && gutter > 0 && !Theme.HighContrast;
         if (visible)
         {
             track.Bounds = horizontal

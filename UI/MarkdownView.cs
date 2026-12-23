@@ -30,10 +30,11 @@ internal sealed class MarkdownView : TranscriptRichTextBox
 
     private void UpdateDocument()
     {
-        Rtf = MarkdownRtf.Render(source, Font.Size);
-        Select(0, 0);
+        ReplaceFormattedText(MarkdownRtf.Render(source, Font.Size));
         measuredHeight = 0;
     }
+
+    internal void RefreshPalette() => UpdateDocument();
 
     internal int MeasureHeight(int width)
     {
@@ -53,6 +54,17 @@ internal sealed class MarkdownView : TranscriptRichTextBox
 
 internal class TranscriptRichTextBox : RichTextBox
 {
+    internal void ReplaceFormattedText(string rtf)
+    {
+        int start = SelectionStart;
+        int length = SelectionLength;
+        bool hasHandle = IsHandleCreated;
+        Point position = hasHandle ? TextScrollWindow.GetRichPosition(Handle) : Point.Empty;
+        Rtf = rtf;
+        Select(start, length);
+        if (hasHandle) TextScrollWindow.SetRichPosition(Handle, position);
+    }
+
     protected override void WndProc(ref Message m)
     {
         // The transcript owns vertical scrolling, including when the pointer is over rich text.

@@ -9,10 +9,12 @@ internal class ThemedForm : Form
     private const int CaptionColor = 35;
     private const int TextColor = 36;
     private const int DefaultColor = unchecked((int)0xFFFFFFFF);
+    private WindowPalette? palette;
 
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        palette ??= new WindowPalette(this);
         ApplyChrome(Form.ActiveForm == this);
     }
 
@@ -31,6 +33,7 @@ internal class ThemedForm : Form
     protected override void OnSystemColorsChanged(EventArgs e)
     {
         base.OnSystemColorsChanged(e);
+        palette?.Refresh();
         ApplyChrome(Form.ActiveForm == this);
     }
 
@@ -46,7 +49,7 @@ internal class ThemedForm : Form
 
     private void SetColor(int attribute, Color color)
     {
-        int value = SystemInformation.HighContrast ? DefaultColor : ColorTranslator.ToWin32(color);
+        int value = Theme.HighContrast ? DefaultColor : ColorTranslator.ToWin32(color);
         // A rejected optional attribute leaves the system's caption styling in place.
         _ = DwmSetWindowAttribute(Handle, attribute, ref value, sizeof(int));
     }

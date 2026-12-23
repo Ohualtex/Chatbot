@@ -68,16 +68,18 @@ internal sealed class CodeBlockView : Panel
         var previous = codeFont;
         codeFont = new Font("Consolas", Math.Max(10f, Font.Size - 2f));
         code.Font = codeFont;
-        if (CodeSyntax.Supports(language))
-        {
-            code.Rtf = CodeRtf.Render(source, language, codeFont.Size);
-            code.Select(0, 0);
-        }
+        RefreshPalette();
         previous?.Dispose();
         const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding |
             TextFormatFlags.ExpandTabs | TextFormatFlags.SingleLine;
         longestLineWidth = source.Split('\n').Select(line => TextRenderer.MeasureText(line, code.Font,
             Size.Empty, flags).Width).DefaultIfEmpty(0).Max();
+    }
+
+    internal void RefreshPalette()
+    {
+        if (CodeSyntax.Supports(language))
+            code.ReplaceFormattedText(CodeRtf.Render(source, language, code.Font.Size));
     }
 
     internal int MeasureHeight(int width)

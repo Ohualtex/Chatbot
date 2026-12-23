@@ -49,15 +49,26 @@ internal sealed class TextScrollWindow : NativeWindow
 
         if (bar == 0)
         {
-            var position = new NativePoint();
-            SendMessage(Handle, GetScrollPosition, IntPtr.Zero, ref position);
-            position.X = offset;
-            SendMessage(Handle, SetScrollPosition, IntPtr.Zero, ref position);
+            Point position = GetRichPosition(Handle);
+            SetRichPosition(Handle, new Point(offset, position.Y));
         }
         else
         {
             SendMessage(Handle, LineScroll, IntPtr.Zero, (IntPtr)(offset - Read().Offset));
         }
+    }
+
+    internal static Point GetRichPosition(IntPtr handle)
+    {
+        var position = new NativePoint();
+        SendMessage(handle, GetScrollPosition, IntPtr.Zero, ref position);
+        return new Point(position.X, position.Y);
+    }
+
+    internal static void SetRichPosition(IntPtr handle, Point point)
+    {
+        var position = new NativePoint { X = point.X, Y = point.Y };
+        SendMessage(handle, SetScrollPosition, IntPtr.Zero, ref position);
     }
 
     internal void ForwardMouseWheel(int delta)

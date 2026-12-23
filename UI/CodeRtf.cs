@@ -7,9 +7,13 @@ internal static class CodeRtf
     internal static string Render(string source, string language, float fontSize)
     {
         var rtf = new StringBuilder(@"{\rtf1\ansi\ansicpg1252\uc1\deff0{\fonttbl{\f0 Consolas;}}{\colortbl;");
-        foreach (Color color in new[] { Theme.Ink, Theme.SyntaxKeyword, Theme.SyntaxString, Theme.SyntaxComment,
+        bool contrast = Theme.HighContrast;
+        foreach (Color tokenColor in new[] { Theme.Ink, Theme.SyntaxKeyword, Theme.SyntaxString, Theme.SyntaxComment,
             Theme.SyntaxNumber, Theme.SyntaxVariable })
+        {
+            Color color = contrast ? SystemColors.ControlText : tokenColor;
             rtf.Append($@"\red{color.R}\green{color.G}\blue{color.B};");
+        }
         rtf.Append(@"}\pard\plain\f0\cf1\fs").Append((int)Math.Round(fontSize * 2)).Append(' ');
 
         int position = 0;
