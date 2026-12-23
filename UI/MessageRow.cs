@@ -21,7 +21,7 @@ internal sealed class MessageRow : Panel
     {
         this.fromUser = fromUser;
         BackColor = Theme.Canvas;
-        Margin = new Padding(0, 0, 0, fromUser ? 30 : 23);
+        Margin = new Padding(0, 0, 0, fromUser ? 16 : 24);
         bubble = new RoundedSurface { Surface = fromUser ? Theme.Bubble : Theme.Canvas, BackColor = Theme.Canvas, CornerRadius = 17 };
         message = formatted && !fromUser && !error ? new MarkdownDocumentView(text) : new Label
         {
@@ -38,7 +38,7 @@ internal sealed class MessageRow : Panel
             ForeColor = fromUser ? Theme.Ink : Theme.Accent,
             BackColor = Theme.Canvas,
             Surface = Theme.Tile,
-            IconPadding = fromUser ? 6 : 7,
+            IconPadding = 6,
             CornerRadius = 10
         };
         bubble.Controls.Add(message);
@@ -99,10 +99,10 @@ internal sealed class MessageRow : Panel
         if (width <= 0) return;
         SuspendLayout();
         Width = width;
-        int avatarSize = LogicalToDeviceUnits(fromUser ? 38 : 48);
-        int gap = LogicalToDeviceUnits(fromUser ? 14 : 20);
-        int horizontalPadding = LogicalToDeviceUnits(fromUser ? 18 : 3);
-        int verticalPadding = LogicalToDeviceUnits(fromUser ? 16 : 4);
+        int avatarSize = LogicalToDeviceUnits(38);
+        int gap = LogicalToDeviceUnits(14);
+        int horizontalPadding = LogicalToDeviceUnits(fromUser ? 16 : 3);
+        int verticalPadding = LogicalToDeviceUnits(fromUser ? 12 : 4);
         int available = width - avatarSize - gap;
         int limit = Math.Max(60, Math.Min(available, fromUser ? (int)(width * .80) : LogicalToDeviceUnits(790)));
         Control displayed = streamingPreview ?? message;

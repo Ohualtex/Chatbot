@@ -31,7 +31,7 @@ internal sealed class ChatForm : ThemedForm
     private readonly Font smallFont = new("Segoe UI", 11f);
     private readonly ConversationSearch chatSearch = new();
     private readonly BufferedFlowPanel chatList = new() { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Sidebar, Margin = Padding.Empty };
-    private readonly BufferedScrollPanel transcript = new() { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Canvas, Margin = Padding.Empty, Padding = new Padding(13, 27, 2, 8) };
+    private readonly BufferedScrollPanel transcript = new() { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Canvas, Margin = Padding.Empty, Padding = new Padding(12, 20, 12, 8) };
     private readonly ComboBox modelPicker = new() { DropDownStyle = ComboBoxStyle.DropDownList, DrawMode = DrawMode.OwnerDrawFixed, FlatStyle = FlatStyle.Flat, Width = 230, ItemHeight = 26, BackColor = Color.White, ForeColor = Theme.Ink, Margin = new Padding(8, 3, 12, 3) };
     private readonly Label cloudModelDisplay = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, BackColor = Color.White, ForeColor = Theme.Ink, Padding = new Padding(8, 0, 0, 0), Visible = false, AutoEllipsis = true, AccessibleName = "Cloud model" };
     private readonly Label connection = new() { Text = "● Checking…", AutoSize = true, ForeColor = Theme.Muted, Anchor = AnchorStyles.Left, Margin = new Padding(8, 10, 0, 0) };
@@ -637,13 +637,15 @@ internal sealed class ChatForm : ThemedForm
         resizingRows = true;
         try
         {
-            int width = Math.Max(80, transcript.ClientSize.Width - transcript.Padding.Horizontal - 2);
+            int availableWidth = Math.Max(0, transcript.ClientSize.Width - transcript.Padding.Horizontal);
+            int width = Math.Max(LogicalToDeviceUnits(80), Math.Min(availableWidth, LogicalToDeviceUnits(920)));
+            int left = transcript.Padding.Left + Math.Max(0, (availableWidth - width) / 2);
             int offset = transcript.AutoScrollPosition.Y;
             int y = transcript.Padding.Top;
             foreach (var row in transcript.Controls.OfType<MessageRow>())
             {
                 row.ResizeRow(width);
-                row.Location = new Point(transcript.Padding.Left, y + offset);
+                row.Location = new Point(left, y + offset);
                 y += row.Height + row.Margin.Bottom;
             }
             transcript.AutoScrollMinSize = new Size(0, y + transcript.Padding.Bottom);

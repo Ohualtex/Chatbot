@@ -13,7 +13,7 @@ internal static partial class MarkdownRtf
     internal static string Render(string source, float fontSize)
     {
         int size = (int)Math.Round(fontSize * 2);
-        var rtf = new StringBuilder(@"{\rtf1\ansi\ansicpg1252\uc1\deff0{\fonttbl{\f0 Cambria;}{\f1 Consolas;}}");
+        var rtf = new StringBuilder(@"{\rtf1\ansi\ansicpg1252\uc1\deff0{\fonttbl{\f0\fswiss Segoe UI;}{\f1\fmodern Consolas;}}");
         rtf.Append(@"{\colortbl;");
         AddColor(Theme.Ink);
         AddColor(Theme.Accent);
