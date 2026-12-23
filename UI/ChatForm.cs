@@ -67,6 +67,7 @@ internal sealed class ChatForm : ThemedForm
     private bool checking;
     private bool resizingRows;
     private bool rowLayoutPending;
+    private int previousTranscriptHeight;
     private bool chatListLayoutPending;
     private bool closing;
     private bool resourcesDisposed;
@@ -123,6 +124,7 @@ internal sealed class ChatForm : ThemedForm
         chatSearch.QueryChanged += (_, _) => RefreshChatList();
         chatList.ClientSizeChanged += (_, _) => ScheduleChatListLayout();
         transcript.ClientSizeChanged += (_, _) => ScheduleRowLayout();
+        transcript.DpiChangedAfterParent += (_, _) => ScheduleRowLayout();
         RestoreHistory();
         historyReady = true;
         RefreshInput();
@@ -792,16 +794,34 @@ internal sealed class ChatForm : ThemedForm
 
     private void ScheduleRowLayout()
     {
+        int oldHeight = previousTranscriptHeight;
+        previousTranscriptHeight = transcript.ClientSize.Height;
         if (closing || rowLayoutPending) return;
         if (!IsHandleCreated) { ResizeRows(); return; }
-        // WinForms calculates scroll extents during parent layout; recalculate once after it settles.
+
+        // The native scroll range settles after the parent has finished laying out its children.
         rowLayoutPending = true;
         BeginInvoke(() =>
         {
             rowLayoutPending = false;
             if (closing) return;
+
+            int offset = -transcript.AutoScrollPosition.Y;
+            int previousEnd = Math.Max(0, transcript.AutoScrollMinSize.Height - Math.Max(oldHeight, transcript.ClientSize.Height));
+            bool follow = offset >= previousEnd - LogicalToDeviceUnits(8);
+            var anchor = follow ? null : transcript.Controls.OfType<MessageRow>().FirstOrDefault(row => row.Bottom > 0);
+            int anchorTop = anchor?.Top ?? 0;
+
             ResizeRows();
-            transcript.PerformLayout();
+            if (follow)
+                ThemedScrollHost.ScrollTo(transcript, new Point(0, Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height)));
+            else if (anchor is not null)
+            {
+                int minimumVisible = Math.Min(anchor.Height, LogicalToDeviceUnits(20));
+                int targetTop = Math.Max(anchorTop, minimumVisible - anchor.Height);
+                int newOffset = anchor.Top - targetTop - transcript.AutoScrollPosition.Y;
+                ThemedScrollHost.ScrollTo(transcript, new Point(0, Math.Max(0, newOffset)));
+            }
         });
     }
 
@@ -809,6 +829,7 @@ internal sealed class ChatForm : ThemedForm
     {
         if (resizingRows) return;
         resizingRows = true;
+        transcript.SuspendLayout();
         try
         {
             int availableWidth = Math.Max(0, transcript.ClientSize.Width - transcript.Padding.Horizontal);
@@ -824,7 +845,11 @@ internal sealed class ChatForm : ThemedForm
             }
             transcript.AutoScrollMinSize = new Size(0, y + transcript.Padding.Bottom);
         }
-        finally { resizingRows = false; }
+        finally
+        {
+            transcript.ResumeLayout(true);
+            resizingRows = false;
+        }
     }
 
     private static void DisposeChildren(Control parent)

@@ -16,6 +16,8 @@ internal sealed class MessageRow : Panel
     private MessageEditor? editor;
     private Label? streamingPreview;
     private System.Windows.Forms.Timer? copyFeedback;
+    private (int Width, int Dpi) measuredLayout;
+    private bool layoutDirty = true;
 
     internal MessageRow(string text, bool fromUser, bool error = false, bool formatted = false, string? copyText = null, Func<Task>? regenerateAction = null, Action<MessageRow>? editAction = null, string? statusText = null, Font? statusFont = null)
     {
@@ -96,7 +98,8 @@ internal sealed class MessageRow : Panel
 
     internal void ResizeRow(int width)
     {
-        if (width <= 0) return;
+        var layout = (Width: width, Dpi: DeviceDpi);
+        if (width <= 0 || (!layoutDirty && measuredLayout == layout)) return;
         SuspendLayout();
         Width = width;
         int avatarSize = LogicalToDeviceUnits(38);
@@ -144,7 +147,15 @@ internal sealed class MessageRow : Panel
             }
             Height = actionY + size;
         }
+        measuredLayout = layout;
+        layoutDirty = false;
         ResumeLayout();
+    }
+
+    protected override void OnFontChanged(EventArgs e)
+    {
+        layoutDirty = true;
+        base.OnFontChanged(e);
     }
 
     internal void ShowStreamingText(string text)
@@ -163,6 +174,7 @@ internal sealed class MessageRow : Panel
             bubble.Controls.Add(streamingPreview);
         }
         streamingPreview.Text = text;
+        layoutDirty = true;
     }
 
     internal void HideStreamingText()
@@ -170,6 +182,7 @@ internal sealed class MessageRow : Panel
         if (streamingPreview is null) return;
         streamingPreview.Dispose();
         streamingPreview = null;
+        layoutDirty = true;
         message.Visible = true;
         if (status is not null) status.Visible = true;
         if (copy is not null) copy.Visible = true;
@@ -195,6 +208,7 @@ internal sealed class MessageRow : Panel
         if (copy is not null) copy.Visible = false;
         if (edit is not null) edit.Visible = false;
         bubble.Controls.Add(editor);
+        layoutDirty = true;
     }
 
     internal void FocusEditor() => editor?.FocusInput();
@@ -204,6 +218,7 @@ internal sealed class MessageRow : Panel
         if (editor is null) return;
         editor.Dispose();
         editor = null;
+        layoutDirty = true;
         message.Visible = true;
         if (copy is not null) copy.Visible = true;
         if (edit is not null) edit.Visible = true;
