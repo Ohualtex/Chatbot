@@ -64,6 +64,7 @@ internal sealed class ChatForm : ThemedForm
     private bool checking;
     private bool resizingRows;
     private bool rowLayoutPending;
+    private bool chatListLayoutPending;
     private bool closing;
     private bool resourcesDisposed;
 
@@ -117,7 +118,7 @@ internal sealed class ChatForm : ThemedForm
         tooltips.SetToolTip(send, "Send message (Enter)");
         tooltips.SetToolTip(stop, "Stop response");
         chatSearch.QueryChanged += (_, _) => RefreshChatList();
-        chatList.ClientSizeChanged += (_, _) => ResizeChatList();
+        chatList.ClientSizeChanged += (_, _) => ScheduleChatListLayout();
         transcript.ClientSizeChanged += (_, _) => ScheduleRowLayout();
         RestoreHistory();
         historyReady = true;
@@ -489,7 +490,7 @@ internal sealed class ChatForm : ThemedForm
         string query = chatSearch.Query;
         foreach (var chat in conversations.Where(chat => chat.Matches(query)))
         {
-            var card = new ConversationCard(chat.Title, ReferenceEquals(chat, current),
+            var card = new ConversationCard(chat.Title, ReferenceEquals(chat, current), chat.SystemInstruction.Length > 0,
                 () => SelectConversation(chat), CreateConversationMenu(chat));
             chatList.Controls.Add(card);
         }
@@ -576,9 +577,18 @@ internal sealed class ChatForm : ThemedForm
         if (dialog.ShowDialog(this) != DialogResult.OK || !CanEditSystemInstruction(conversation)) return;
 
         string previous = conversation.SystemInstruction;
+        if (previous == dialog.Instruction) return;
+
         conversation.SystemInstruction = dialog.Instruction;
-        if (previous != conversation.SystemInstruction && !SaveHistory())
+        if (!SaveHistory())
+        {
             conversation.SystemInstruction = previous;
+            return;
+        }
+
+        Point scroll = chatList.AutoScrollPosition;
+        RefreshChatList();
+        chatList.AutoScrollPosition = new Point(0, -scroll.Y);
     }
 
     private void RenameConversation(ChatConversation conversation)
@@ -621,9 +631,27 @@ internal sealed class ChatForm : ThemedForm
         historyTimer.Stop();
     }
 
+    private void ScheduleChatListLayout()
+    {
+        if (closing || chatListLayoutPending) return;
+        if (!IsHandleCreated) { ResizeChatList(); return; }
+
+        // WinForms may still be calculating scrollbar visibility during ClientSizeChanged.
+        chatListLayoutPending = true;
+        BeginInvoke(() =>
+        {
+            chatListLayoutPending = false;
+            if (closing) return;
+            ResizeChatList();
+            chatList.PerformLayout();
+        });
+    }
+
     private void ResizeChatList()
     {
-        foreach (Control control in chatList.Controls) control.Width = Math.Max(40, chatList.ClientSize.Width - (chatList.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0));
+        // The client area already excludes the vertical scrollbar. Leave a pixel for WinForms' scroll extent.
+        foreach (Control control in chatList.Controls)
+            control.Width = Math.Max(1, chatList.ClientSize.Width - control.Margin.Horizontal - 1);
     }
 
     private void RenderConversation(bool follow = true)
