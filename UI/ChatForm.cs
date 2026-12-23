@@ -23,8 +23,8 @@ internal sealed class ChatForm : ThemedForm
     private int displayedLength;
     private bool historyReady;
     private static readonly Color ProviderSurface = Color.FromArgb(228, 238, 254);
-    private readonly GlyphView providerIcon = new() { Glyph = Glyph.Llama, Surface = ProviderSurface, BackColor = ProviderSurface, ForeColor = Theme.Ink, IconPadding = 1, Bounds = new Rectangle(10, 5, 33, 34) };
-    private readonly Label providerLabel = new() { Text = "Ollama • Local", AutoSize = true, BackColor = ProviderSurface, ForeColor = Theme.Ink, Location = new Point(49, 10) };
+    private readonly GlyphView providerIcon = new() { Glyph = Glyph.Llama, Surface = ProviderSurface, BackColor = ProviderSurface, ForeColor = Theme.Ink, IconPadding = 1, CornerRadius = 0 };
+    private readonly Label providerLabel = new() { Text = "Ollama • Local", TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, BackColor = ProviderSurface, ForeColor = Theme.Ink };
     private readonly CancellationTokenSource lifetime = new();
     private readonly List<ChatConversation> conversations = [];
     private readonly HashSet<string> installedModels = new(StringComparer.OrdinalIgnoreCase);
@@ -35,9 +35,9 @@ internal sealed class ChatForm : ThemedForm
     private readonly ConversationSearch chatSearch = new();
     private readonly BufferedFlowPanel chatList = new() { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Sidebar, Margin = Padding.Empty };
     private readonly BufferedScrollPanel transcript = new() { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Canvas, Margin = Padding.Empty, Padding = new Padding(12, 20, 12, 8) };
-    private readonly ComboBox modelPicker = new() { DropDownStyle = ComboBoxStyle.DropDownList, DrawMode = DrawMode.OwnerDrawFixed, FlatStyle = FlatStyle.Flat, Width = 230, ItemHeight = 26, BackColor = Color.White, ForeColor = Theme.Ink, Margin = new Padding(8, 3, 12, 3) };
-    private readonly Label cloudModelDisplay = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, BackColor = Color.White, ForeColor = Theme.Ink, Padding = new Padding(8, 0, 0, 0), Visible = false, AutoEllipsis = true, AccessibleName = "Cloud model" };
-    private readonly Label connection = new() { Text = "● Checking…", AutoSize = true, ForeColor = Theme.Muted, Anchor = AnchorStyles.Left, Margin = new Padding(8, 10, 0, 0) };
+    private readonly ComboBox modelPicker = new() { DropDownStyle = ComboBoxStyle.DropDownList, DrawMode = DrawMode.OwnerDrawFixed, FlatStyle = FlatStyle.Flat, ItemHeight = 26, BackColor = Color.White, ForeColor = Theme.Ink, Margin = Padding.Empty };
+    private readonly Label cloudModelDisplay = new() { TextAlign = ContentAlignment.MiddleLeft, BackColor = Color.White, ForeColor = Theme.Ink, Padding = new Padding(8, 0, 0, 0), Visible = false, AutoEllipsis = true, AccessibleName = "Cloud model" };
+    private readonly Label connection = new() { Text = "● Checking…", TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, ForeColor = Theme.Muted };
     private readonly Label footer = new() { Text = "Local model • Messages stay on this device", Dock = DockStyle.Fill, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Margin = new Padding(5, 0, 0, 0) };
     private readonly TextBox input = new() { Multiline = true, AcceptsReturn = true, BorderStyle = BorderStyle.None, BackColor = Theme.Canvas, ForeColor = Theme.Ink, Dock = DockStyle.Fill, ScrollBars = ScrollBars.None, Margin = Padding.Empty, AccessibleName = "Message" };
     private readonly Label hint = new() { Text = "Type a message…", AutoSize = true, ForeColor = Theme.Muted, BackColor = Theme.Canvas, Location = new Point(0, 2), Cursor = Cursors.IBeam };
@@ -162,71 +162,14 @@ internal sealed class ChatForm : ThemedForm
 
         var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(22, 27, 22, 14), Margin = Padding.Empty, BackColor = Theme.Canvas };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        body.RowStyles.Add(new RowStyle(SizeType.Absolute, 70));
+        var headerRow = new RowStyle(SizeType.Absolute, 54);
+        body.RowStyles.Add(headerRow);
         body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var composerRow = new RowStyle(SizeType.Absolute, 64);
         body.RowStyles.Add(composerRow);
         body.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
 
-        var header = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = Padding.Empty, Padding = new Padding(0, 3, 0, 0) };
-        var badge = new RoundedSurface { Width = 200, Height = 45, Surface = ProviderSurface, BackColor = Theme.Canvas, CornerRadius = 20, Margin = Padding.Empty };
-        badge.Controls.Add(providerIcon);
-        badge.Controls.Add(providerLabel);
-        header.Controls.Add(badge);
-        Panel MakeSeparator() => new() { BackColor = Color.FromArgb(159, 159, 181), Width = 1, Height = 25, Margin = new Padding(18, 10, 18, 0) };
-        var providerDivider = MakeSeparator();
-        var modelDivider = MakeSeparator();
-        header.Controls.Add(providerDivider);
-        var modelSurface = new RoundedSurface { Width = 234, Height = 42, Surface = Color.White, Outline = Theme.Border, BackColor = Theme.Canvas, CornerRadius = 9, Margin = new Padding(0, 2, 0, 0), Padding = new Padding(4, 5, 4, 4) };
-        modelPicker.Dock = DockStyle.Fill;
-        modelPicker.Margin = Padding.Empty;
-        modelSurface.Controls.Add(modelPicker);
-        // Keep the native ComboBox semantics and replace only its visible arrow.
-        var arrow = new GlyphView { Glyph = Glyph.Chevron, Surface = Color.White, BackColor = Color.White, ForeColor = Theme.Muted, IconPadding = 3, CornerRadius = 0, Cursor = Cursors.Hand };
-        modelSurface.Controls.Add(arrow);
-        arrow.BringToFront();
-        modelSurface.Controls.Add(cloudModelDisplay);
-        cloudModelDisplay.BringToFront();
-        modelPicker.VisibleChanged += (_, _) => arrow.Visible = modelPicker.Visible;
-        void PositionArrow()
-        {
-            int width = LogicalToDeviceUnits(22);
-            arrow.Bounds = new Rectangle(modelPicker.Right - width, modelPicker.Top, width, modelPicker.Height);
-        }
-        modelPicker.SizeChanged += (_, _) => PositionArrow();
-        modelPicker.LocationChanged += (_, _) => PositionArrow();
-        arrow.Click += (_, _) =>
-        {
-            if (!modelPicker.Enabled) return;
-            modelPicker.Focus();
-            modelPicker.DroppedDown = !modelPicker.DroppedDown;
-        };
-        PositionArrow();
-        header.Controls.Add(modelSurface);
-        header.Controls.Add(modelDivider);
-        header.Controls.Add(connection);
-        void FitHeader()
-        {
-            // Full-width headers carry the reference dividers; compact windows keep every control visible.
-            int width = Math.Max(0, header.ClientSize.Width - header.Padding.Horizontal);
-            int statusWidth = connection.GetPreferredSize(Size.Empty).Width;
-            int fullDividers = providerDivider.Width + providerDivider.Margin.Horizontal + modelDivider.Width + modelDivider.Margin.Horizontal;
-            bool spacious = width >= LogicalToDeviceUnits(200 + 234 + 12) + statusWidth + fullDividers;
-            header.SuspendLayout();
-            providerDivider.Visible = modelDivider.Visible = spacious;
-            badge.Width = LogicalToDeviceUnits(spacious || current.Provider == ChatProvider.Anthropic ? 200 : 182);
-            badge.Margin = spacious ? Padding.Empty : new Padding(0, 0, LogicalToDeviceUnits(7), 0);
-            modelSurface.Margin = new Padding(0, LogicalToDeviceUnits(2), spacious ? 0 : LogicalToDeviceUnits(7), 0);
-            connection.Margin = new Padding(LogicalToDeviceUnits(5), LogicalToDeviceUnits(12), 0, 0);
-            int available = width - badge.Width - badge.Margin.Horizontal - modelSurface.Margin.Horizontal -
-                statusWidth - connection.Margin.Horizontal - (spacious ? fullDividers : 0);
-            int preferred = Math.Clamp(available, LogicalToDeviceUnits(78), LogicalToDeviceUnits(234));
-            if (modelSurface.Width != preferred) modelSurface.Width = preferred;
-            header.ResumeLayout(true);
-        }
-        header.ClientSizeChanged += (_, _) => FitHeader();
-        connection.TextChanged += (_, _) => FitHeader();
-        providerLabel.TextChanged += (_, _) => FitHeader();
+        Control header = BuildConversationHeader(headerRow);
 
         var composer = new RoundedSurface
         {
@@ -324,6 +267,102 @@ internal sealed class ChatForm : ThemedForm
         shell.Controls.Add(body, 2, 0);
         Controls.Add(shell);
         ConfigureSidebarResize(shell, sidebarColumn);
+    }
+
+    private Control BuildConversationHeader(RowStyle row)
+    {
+        var header = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Theme.Canvas };
+        var badge = new RoundedSurface
+        {
+            Surface = ProviderSurface, BackColor = Theme.Canvas, CornerRadius = 14
+        };
+        badge.Controls.Add(providerIcon);
+        badge.Controls.Add(providerLabel);
+
+        var modelSurface = new RoundedSurface
+        {
+            Surface = Color.White, Outline = Theme.Border, BackColor = Theme.Canvas, CornerRadius = 10
+        };
+        var arrow = new GlyphView
+        {
+            Glyph = Glyph.Chevron, Surface = Color.White, BackColor = Color.White,
+            ForeColor = Theme.Muted, IconPadding = 3, CornerRadius = 0, Cursor = Cursors.Hand
+        };
+        modelSurface.Controls.Add(modelPicker);
+        modelSurface.Controls.Add(cloudModelDisplay);
+        modelSurface.Controls.Add(arrow);
+        arrow.BringToFront();
+
+        modelPicker.VisibleChanged += (_, _) => arrow.Visible = modelPicker.Visible;
+        modelPicker.EnabledChanged += (_, _) => arrow.Cursor = modelPicker.Enabled ? Cursors.Hand : Cursors.Default;
+        arrow.Click += (_, _) =>
+        {
+            if (!modelPicker.Enabled) return;
+            modelPicker.Focus();
+            modelPicker.DroppedDown = !modelPicker.DroppedDown;
+        };
+
+        providerLabel.Font = uiFont;
+        modelPicker.Font = uiFont;
+        cloudModelDisplay.Font = uiFont;
+        connection.Font = smallFont;
+        header.Controls.Add(badge);
+        header.Controls.Add(modelSurface);
+        header.Controls.Add(connection);
+
+        void FitHeader()
+        {
+            int width = header.ClientSize.Width;
+            if (width <= 0) return;
+
+            int height = LogicalToDeviceUnits(42);
+            int gap = LogicalToDeviceUnits(12);
+            int statusWidth = connection.GetPreferredSize(Size.Empty).Width + LogicalToDeviceUnits(4);
+            int iconSize = LogicalToDeviceUnits(24);
+            int inset = LogicalToDeviceUnits(10);
+            int textLeft = inset + iconSize + LogicalToDeviceUnits(6);
+            const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+            Size providerText = TextRenderer.MeasureText(providerLabel.Text, providerLabel.Font, Size.Empty, flags);
+            int badgeWidth = Math.Min(width / 2, textLeft + providerText.Width + inset);
+            int remaining = width - badgeWidth - gap;
+            bool compact = remaining - gap - statusWidth < LogicalToDeviceUnits(210);
+            int availableForModel = compact ? remaining : remaining - gap - statusWidth;
+            int modelWidth = Math.Max(1, Math.Min(availableForModel, LogicalToDeviceUnits(332)));
+
+            header.SuspendLayout();
+            try
+            {
+                badge.Bounds = new Rectangle(0, 0, badgeWidth, height);
+                providerIcon.Bounds = new Rectangle(inset, (height - iconSize) / 2, iconSize, iconSize);
+                int providerTextHeight = Math.Min(height, providerText.Height);
+                providerLabel.Bounds = new Rectangle(textLeft, (height - providerTextHeight) / 2,
+                    Math.Max(1, badgeWidth - textLeft - inset), providerTextHeight);
+
+                modelSurface.Bounds = new Rectangle(badge.Right + gap, 0, modelWidth, height);
+                int modelInset = LogicalToDeviceUnits(5);
+                int pickerWidth = Math.Max(1, modelWidth - modelInset * 2);
+                modelPicker.SetBounds(modelInset, (height - modelPicker.PreferredHeight) / 2, pickerWidth, modelPicker.PreferredHeight);
+                int cloudTextHeight = Math.Min(height, cloudModelDisplay.Font.Height + LogicalToDeviceUnits(4));
+                cloudModelDisplay.Bounds = new Rectangle(modelInset, (height - cloudTextHeight) / 2, pickerWidth, cloudTextHeight);
+                int arrowWidth = Math.Min(pickerWidth, LogicalToDeviceUnits(22));
+                arrow.Bounds = new Rectangle(modelPicker.Right - arrowWidth, modelPicker.Top, arrowWidth, modelPicker.Height);
+
+                int statusHeight = LogicalToDeviceUnits(24);
+                connection.Bounds = compact
+                    ? new Rectangle(0, height + LogicalToDeviceUnits(4), width, statusHeight)
+                    : new Rectangle(modelSurface.Right + gap, 0, statusWidth, height);
+            }
+            finally { header.ResumeLayout(false); }
+
+            int rowHeight = LogicalToDeviceUnits(compact ? 76 : 54);
+            if (row.Height != rowHeight) row.Height = rowHeight;
+        }
+
+        header.ClientSizeChanged += (_, _) => FitHeader();
+        Load += (_, _) => FitHeader();
+        connection.TextChanged += (_, _) => FitHeader();
+        providerLabel.TextChanged += (_, _) => FitHeader();
+        return header;
     }
 
     private void ConfigureSidebarResize(TableLayoutPanel shell, ColumnStyle sidebarColumn)
@@ -847,6 +886,8 @@ internal sealed class ChatForm : ThemedForm
         providerIcon.Glyph = UsesCloud ? Glyph.Spark : Glyph.Llama;
         providerIcon.Invalidate();
         cloudModelDisplay.Text = UsesCloud ? current.Model : "";
+        tooltips.SetToolTip(cloudModelDisplay, UsesCloud ? current.Model : null);
+        tooltips.SetToolTip(modelPicker, !UsesCloud ? current.Model : null);
         cloudModelDisplay.Visible = UsesCloud;
         modelPicker.Visible = !UsesCloud;
         modelPicker.Enabled = !UsesCloud && pending is null && !checking;
