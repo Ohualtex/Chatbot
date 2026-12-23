@@ -114,7 +114,7 @@ Press **Enter** to send or **Shift+Enter** to insert a new line. The message fie
 
 Responses appear as they are generated. Select **Stop** to cancel a request. A stopped new response retains the text received so far and is excluded from the context used for future responses. Stopping a regeneration or edit preserves the original conversation. Output-limit and interruption notices are shown separately from the response text.
 
-Completed or stopped responses are rendered as Markdown. Fenced code blocks have a language label and a dedicated **Copy code** action that copies only the code. Syntax highlighting supports C#, C/C++, Java, Python, JavaScript, TypeScript, JSON, Bash, PowerShell, and SQL; other languages remain plain text.
+Completed or stopped responses are rendered as Markdown. Fenced code blocks have a language label and a dedicated **Copy code** action that copies only the code. Long code lines scroll horizontally within the block. Syntax highlighting supports C#, C/C++, Java, Python, JavaScript, TypeScript, JSON, Bash, PowerShell, and SQL; other languages remain plain text.
 
 ## Conversation history
 
@@ -130,6 +130,8 @@ On the first launch, Chatbot opens centered at roughly 75% of the current monito
 
 Drag the right edge of the chat sidebar to resize it. It starts at 300 px at 100% display scaling and normally ranges from 264 px to one third of the usable window width. Chatbot remembers your preferred width when it closes and restores it as space permits.
 
+Resizing the window keeps the current message in view. If you are at the end of the conversation, Chatbot continues following the latest response. Themed scrollbars appear when the chat list, transcript, settings, or text editor needs more space.
+
 ## Automated packaging
 
 The [Windows packaging workflow](.github/workflows/package-windows.yml) builds a Windows x64 ZIP with .NET 10. It can be run manually from GitHub Actions, and published version releases automatically receive the generated ZIP. Conversation history, API keys, and model files are excluded from the package.
@@ -138,7 +140,7 @@ The [Windows packaging workflow](.github/workflows/package-windows.yml) builds a
 
 These screens show an example local conversation with highlighted C# code, the in-app Gemini connection page with a masked test key, and the model parameters tab.
 
-![Chatbot conversation showing a highlighted C# code block](docs/screenshots/chat.png)
+![Chatbot conversation showing themed scrollbars and a highlighted C# code block](docs/screenshots/chat.png)
 
 ![In-app Gemini connection settings](docs/screenshots/cloud-settings.png)
 
