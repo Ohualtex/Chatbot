@@ -23,6 +23,7 @@ Local inference with Qwen3 4B Instruct has been verified end to end. Cloud integ
 - Dedicated code cards with language labels, syntax highlighting, horizontal scrolling, and code copying.
 - Resizable chat sidebar and automatic restoration of window size, position, and maximized state.
 - Responsive conversation layout with selectable assistant text and themed native window controls.
+- Windows high contrast support across conversations, settings, and formatted content.
 
 ## Supported providers
 
@@ -131,6 +132,12 @@ On the first launch, Chatbot opens centered at roughly 75% of the current monito
 Drag the right edge of the chat sidebar to resize it. It starts at 300 px at 100% display scaling and normally ranges from 264 px to one third of the usable window width. Chatbot remembers your preferred width when it closes and restores it as space permits.
 
 Resizing the window keeps the current message in view. If you are at the end of the conversation, Chatbot continues following the latest response. Themed scrollbars appear when the chat list, transcript, settings, or text editor needs more space.
+
+## Windows high contrast
+
+Chatbot follows the active Windows contrast theme. Conversations, settings, menus, text fields, and code blocks use system colors, and scrollbars use the native Windows appearance.
+
+You can switch contrast themes while Chatbot is open. Your active conversation, draft, text selection, and scroll position are preserved.
 
 ## Automated packaging
 
