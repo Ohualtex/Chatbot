@@ -9,6 +9,7 @@ internal sealed class CodeBlockView : Panel
     private readonly ChatButton copy;
     private readonly Panel separator;
     private readonly TranscriptRichTextBox code;
+    private readonly ThemedScrollHost codeHost;
     private readonly ToolTip tooltip = new();
     private readonly Font headerFont = new("Segoe UI", 10f, FontStyle.Bold);
     private Font? codeFont;
@@ -50,7 +51,8 @@ internal sealed class CodeBlockView : Panel
         frame.Controls.Add(languageLabel);
         frame.Controls.Add(copy);
         frame.Controls.Add(separator);
-        frame.Controls.Add(code);
+        codeHost = new ThemedScrollHost(code, "Scroll code horizontally", horizontal: true) { Dock = DockStyle.None };
+        frame.Controls.Add(codeHost);
         Controls.Add(frame);
         UpdateCodeFont();
     }
@@ -92,7 +94,7 @@ internal sealed class CodeBlockView : Panel
         // A horizontal scroll bar is allowed for long lines; the transcript owns vertical scrolling.
         if (longestLineWidth + LogicalToDeviceUnits(4) > innerWidth)
             codeHeight += SystemInformation.HorizontalScrollBarHeight;
-        code.Bounds = new Rectangle(inset, codeTop, innerWidth, codeHeight);
+        codeHost.Bounds = new Rectangle(inset, codeTop, innerWidth, codeHeight);
         return codeTop + codeHeight + inset;
     }
 

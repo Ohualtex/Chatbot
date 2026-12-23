@@ -25,7 +25,7 @@ internal sealed class SystemInstructionDialog : ThemedForm
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MinimizeBox = MaximizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(560, 365);
+        ClientSize = new Size(560, 415);
         BackColor = Theme.Canvas;
         ForeColor = Theme.Ink;
 
@@ -34,14 +34,20 @@ internal sealed class SystemInstructionDialog : ThemedForm
             ColumnCount = 1, RowCount = 3, Dock = DockStyle.Fill,
             Padding = new Padding(20), Margin = Padding.Empty
         };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 84));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
-        layout.Controls.Add(new Label
+        var explanation = new Label
         {
             Text = "Set the assistant's role or behavior for this conversation. Leave blank to use the model default. Changes affect future requests, not previous messages.",
-            Dock = DockStyle.Fill, ForeColor = Theme.Muted
-        }, 0, 0);
+            AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(0, 0, 0, 12)
+        };
+        layout.Controls.Add(explanation, 0, 0);
+        layout.ClientSizeChanged += (_, _) => FitExplanation();
+        FitExplanation();
+
+        void FitExplanation() =>
+            explanation.MaximumSize = new Size(Math.Max(1, layout.ClientSize.Width - layout.Padding.Horizontal), 0);
 
         var surface = new RoundedSurface
         {
@@ -49,7 +55,7 @@ internal sealed class SystemInstructionDialog : ThemedForm
             Outline = Theme.Border, Padding = new Padding(12), Margin = new Padding(0, 0, 0, 12)
         };
         editor.Text = instruction;
-        surface.Controls.Add(editor);
+        surface.Controls.Add(new ThemedScrollHost(editor, "Scroll system instruction"));
         layout.Controls.Add(surface, 0, 1);
 
         var clear = new ChatButton("Clear", Glyph.None) { Dock = DockStyle.Left, Width = 104, BackColor = Theme.Canvas };

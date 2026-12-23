@@ -4,6 +4,7 @@ namespace Chatbot.UI;
 internal sealed class MessageEditor : Panel
 {
     private readonly TextBox input;
+    private readonly ThemedScrollHost inputHost;
     private readonly Label? notice;
     private readonly ChatButton save;
     private readonly ChatButton cancel;
@@ -24,7 +25,8 @@ internal sealed class MessageEditor : Panel
         { Font = actionFont, BackColor = Theme.Bubble, CornerRadius = 8 };
         cancel = new ChatButton("Cancel", Glyph.None)
         { Font = actionFont, BackColor = Theme.Bubble, Surface = Theme.Canvas, CornerRadius = 8 };
-        Controls.Add(input);
+        inputHost = new ThemedScrollHost(input, "Scroll original message") { Dock = DockStyle.None };
+        Controls.Add(inputHost);
         if (rewind)
         {
             notice = new Label
@@ -63,7 +65,7 @@ internal sealed class MessageEditor : Panel
     {
         int gap = LogicalToDeviceUnits(8);
         int y = LogicalToDeviceUnits(100);
-        input.Bounds = new Rectangle(0, 0, width, y);
+        inputHost.Bounds = new Rectangle(0, 0, width, y);
         if (notice is not null)
         {
             y += gap;

@@ -199,7 +199,7 @@ internal sealed class ChatForm : ThemedForm
             Dock = DockStyle.Fill, BackColor = Theme.Canvas, Padding = new Padding(0, 9, 4, 3),
             Margin = Padding.Empty
         };
-        editor.Controls.Add(input);
+        editor.Controls.Add(new ThemedScrollHost(input, "Scroll message draft"));
         editor.Controls.Add(hint);
         hint.BringToFront();
         hint.Location = editor.DisplayRectangle.Location;
