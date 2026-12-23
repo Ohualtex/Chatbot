@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Chatbot.Models;
 
-internal sealed record WindowPlacement(int X, int Y, int Width, int Height, bool Maximized)
+internal sealed record WindowPlacement(int X, int Y, int Width, int Height, bool Maximized, int? SidebarWidth = null)
 {
     [JsonIgnore]
     internal Rectangle Bounds => new(X, Y, Width, Height);
@@ -11,8 +11,8 @@ internal sealed record WindowPlacement(int X, int Y, int Width, int Height, bool
     internal bool IsValid => Width is > 0 and <= 100000 && Height is > 0 and <= 100000
         && X is >= -100000 and <= 100000 && Y is >= -100000 and <= 100000;
 
-    internal static WindowPlacement FromBounds(Rectangle bounds, bool maximized) =>
-        new(bounds.X, bounds.Y, bounds.Width, bounds.Height, maximized);
+    internal static WindowPlacement FromBounds(Rectangle bounds, bool maximized, int? sidebarWidth = null) =>
+        new(bounds.X, bounds.Y, bounds.Width, bounds.Height, maximized, sidebarWidth);
 
     internal static Rectangle ResolveBounds(Rectangle workArea, Size minimumSize, WindowPlacement? saved)
     {

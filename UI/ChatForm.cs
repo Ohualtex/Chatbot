@@ -11,6 +11,9 @@ internal sealed class ChatForm : ThemedForm
     private readonly GeminiService gemini;
     private readonly HistoryStore history;
     private readonly WindowPlacementStore? placement;
+    private const int DefaultSidebarWidth = 300;
+    private const int MinimumSidebarWidth = 264;
+    private int preferredSidebarWidth = DefaultSidebarWidth;
     private FormWindowState lastRestorableState = FormWindowState.Normal;
     private readonly System.Windows.Forms.Timer historyTimer = new() { Interval = 400 };
     private readonly System.Windows.Forms.Timer streamTimer = new() { Interval = 75 };
@@ -129,8 +132,10 @@ internal sealed class ChatForm : ThemedForm
 
     private void BuildLayout()
     {
-        var shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, BackColor = Theme.Canvas };
-        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 258));
+        var shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty, BackColor = Theme.Canvas };
+        var sidebarColumn = new ColumnStyle(SizeType.Absolute, DefaultSidebarWidth);
+        shell.ColumnStyles.Add(sidebarColumn);
+        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 6));
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
@@ -315,8 +320,101 @@ internal sealed class ChatForm : ThemedForm
         footerRow.Controls.Add(footer, 1, 0);
         body.Controls.Add(footerRow, 0, 3);
         shell.Controls.Add(sidebar, 0, 0);
-        shell.Controls.Add(body, 1, 0);
+        shell.Controls.Add(body, 2, 0);
         Controls.Add(shell);
+        ConfigureSidebarResize(shell, sidebarColumn);
+    }
+
+    private void ConfigureSidebarResize(TableLayoutPanel shell, ColumnStyle sidebarColumn)
+    {
+        var divider = new Panel
+        {
+            Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Theme.Canvas,
+            Cursor = Cursors.VSplit, AccessibleRole = AccessibleRole.Grip,
+            AccessibleName = "Resize chat sidebar"
+        };
+        var guide = new Panel { BackColor = Theme.Muted, Visible = false, Enabled = false, TabStop = false };
+        shell.Controls.Add(divider, 1, 0);
+        Controls.Add(guide);
+
+        bool dragging = false;
+        int startX = 0;
+        int startWidth = 0;
+
+        int ClampWidth(int desired)
+        {
+            int maximum = shell.ClientSize.Width / 3;
+            int minimum = Math.Min(LogicalToDeviceUnits(MinimumSidebarWidth), maximum);
+            return Math.Clamp(desired, minimum, maximum);
+        }
+
+        void FitSidebar()
+        {
+            if (shell.ClientSize.Width < 1) return;
+            int width = ClampWidth(LogicalToDeviceUnits(preferredSidebarWidth));
+            if (sidebarColumn.Width != width) sidebarColumn.Width = width;
+        }
+
+        int DragWidth(MouseEventArgs e) => ClampWidth(startWidth + divider.PointToScreen(e.Location).X - startX);
+
+        void ShowGuide(int width)
+        {
+            guide.Bounds = new Rectangle(shell.Left + width, shell.Top, LogicalToDeviceUnits(2), shell.Height);
+            guide.BringToFront();
+            guide.Visible = true;
+        }
+
+        void EndDrag()
+        {
+            dragging = false;
+            guide.Hide();
+            divider.Capture = false;
+            divider.Invalidate();
+        }
+
+        divider.Paint += (_, e) =>
+        {
+            using var border = new Pen(dragging || divider.ClientRectangle.Contains(divider.PointToClient(Cursor.Position))
+                ? Theme.Accent : Theme.Border);
+            int x = divider.ClientSize.Width / 2;
+            e.Graphics.DrawLine(border, x, 0, x, divider.ClientSize.Height);
+        };
+        divider.MouseEnter += (_, _) => divider.Invalidate();
+        divider.MouseLeave += (_, _) => divider.Invalidate();
+        divider.MouseDown += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Left) return;
+            startX = divider.PointToScreen(e.Location).X;
+            startWidth = (int)sidebarColumn.Width;
+            dragging = true;
+            divider.Capture = true;
+            ShowGuide(startWidth);
+            divider.Invalidate();
+        };
+        divider.MouseMove += (_, e) =>
+        {
+            if (dragging) ShowGuide(DragWidth(e));
+        };
+        divider.MouseUp += (_, e) =>
+        {
+            if (!dragging || e.Button != MouseButtons.Left) return;
+            int width = DragWidth(e);
+            EndDrag();
+            if (width == startWidth) return;
+
+            preferredSidebarWidth = Math.Max(MinimumSidebarWidth, (int)Math.Round(width * 96.0 / DeviceDpi));
+            FitSidebar();
+        };
+        divider.MouseCaptureChanged += (_, _) =>
+        {
+            if (dragging && !divider.Capture) EndDrag();
+        };
+        shell.ClientSizeChanged += (_, _) =>
+        {
+            if (dragging) EndDrag();
+            FitSidebar();
+        };
+        Load += (_, _) => FitSidebar();
     }
 
     private void RestoreHistory()
@@ -1041,6 +1139,8 @@ internal sealed class ChatForm : ThemedForm
     private void RestoreWindowPlacement()
     {
         WindowPlacement? saved = placement?.Load();
+        if (saved?.SidebarWidth is >= MinimumSidebarWidth and <= 100000)
+            preferredSidebarWidth = saved.SidebarWidth.Value;
         Screen screen = Screen.FromPoint(Cursor.Position);
         if (saved is not null)
         {
@@ -1050,7 +1150,8 @@ internal sealed class ChatForm : ThemedForm
 
         Rectangle workArea = screen.WorkingArea;
         Size intendedMinimum = MinimumSize;
-        MinimumSize = new Size(Math.Min(intendedMinimum.Width, workArea.Width),
+        int sidebarMinimum = SizeFromClientSize(new Size(LogicalToDeviceUnits(MinimumSidebarWidth * 3), 0)).Width;
+        MinimumSize = new Size(Math.Min(Math.Max(intendedMinimum.Width, sidebarMinimum), workArea.Width),
             Math.Min(intendedMinimum.Height, workArea.Height));
         Bounds = WindowPlacement.ResolveBounds(workArea, MinimumSize, saved);
         if (saved?.Maximized == true)
@@ -1066,7 +1167,7 @@ internal sealed class ChatForm : ThemedForm
         Rectangle normalBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
         bool maximized = WindowState == FormWindowState.Maximized ||
             (WindowState == FormWindowState.Minimized && lastRestorableState == FormWindowState.Maximized);
-        placement.Save(WindowPlacement.FromBounds(normalBounds, maximized));
+        placement.Save(WindowPlacement.FromBounds(normalBounds, maximized, preferredSidebarWidth));
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
