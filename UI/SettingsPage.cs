@@ -54,9 +54,11 @@ internal sealed class SettingsPage : Panel
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+        var tabsHeight = new RowStyle(SizeType.Absolute, 54);
+        root.RowStyles.Add(tabsHeight);
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+        var actionsHeight = new RowStyle(SizeType.Absolute, 54);
+        root.RowStyles.Add(actionsHeight);
 
         var heading = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 52));
@@ -71,8 +73,6 @@ internal sealed class SettingsPage : Panel
         var tabRow = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
         var tabs = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
         tabRow.Controls.Add(tabs);
-        tabRow.SizeChanged += (_, _) =>
-            tabs.Bounds = new Rectangle(0, 0, Math.Min(tabRow.ClientSize.Width, LogicalToDeviceUnits(430)), tabRow.ClientSize.Height);
         tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         connectionTab.Margin = new Padding(0, 4, 4, 10);
@@ -118,8 +118,10 @@ internal sealed class SettingsPage : Panel
 
         var actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
         actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112));
-        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112));
+        var cancelColumn = new ColumnStyle(SizeType.Absolute, 112);
+        var applyColumn = new ColumnStyle(SizeType.Absolute, 112);
+        actions.ColumnStyles.Add(cancelColumn);
+        actions.ColumnStyles.Add(applyColumn);
         var cancel = new ChatButton("Cancel", Glyph.None) { Dock = DockStyle.Fill, BackColor = Theme.Canvas };
         cancel.Margin = apply.Margin = new Padding(4, 8, 0, 0);
         cancel.Click += (_, _) => CloseRequested?.Invoke(this, EventArgs.Empty);
@@ -130,6 +132,33 @@ internal sealed class SettingsPage : Panel
         actions.Controls.Add(apply, 2, 0);
         root.Controls.Add(actions, 0, 3);
         Controls.Add(root);
+
+        tabRow.SizeChanged += (_, _) => FitNavigation();
+        foreach (var button in new[] { connectionTab, parametersTab, cancel, apply })
+        {
+            button.FontChanged += (_, _) => FitNavigation();
+            button.DpiChangedAfterParent += (_, _) => FitNavigation();
+        }
+        FitNavigation();
+
+        void FitNavigation()
+        {
+            int tabWidth = Math.Max(connectionTab.MeasureLabelWidth(), parametersTab.MeasureLabelWidth());
+            int margins = connectionTab.Margin.Horizontal + parametersTab.Margin.Horizontal;
+            int desired = Math.Max(LogicalToDeviceUnits(430), 2 * tabWidth + margins);
+            tabs.Bounds = new Rectangle(0, 0, Math.Min(tabRow.ClientSize.Width, desired), tabRow.ClientSize.Height);
+            int tabHeight = Math.Max(connectionTab.Font.Height + connectionTab.Margin.Vertical,
+                parametersTab.Font.Height + parametersTab.Margin.Vertical) + LogicalToDeviceUnits(10);
+            if (tabsHeight.Height != Math.Max(54, tabHeight)) tabsHeight.Height = Math.Max(54, tabHeight);
+
+            int actionWidth = Math.Max(cancel.MeasureLabelWidth() + cancel.Margin.Horizontal,
+                apply.MeasureLabelWidth() + apply.Margin.Horizontal);
+            actionWidth = Math.Max(112, actionWidth);
+            if (cancelColumn.Width != actionWidth) cancelColumn.Width = applyColumn.Width = actionWidth;
+            int actionHeight = Math.Max(cancel.Font.Height + cancel.Margin.Vertical,
+                apply.Font.Height + apply.Margin.Vertical) + LogicalToDeviceUnits(10);
+            if (actionsHeight.Height != Math.Max(54, actionHeight)) actionsHeight.Height = Math.Max(54, actionHeight);
+        }
 
         connectionTab.Click += (_, _) => SwitchTab(false);
         parametersTab.Click += (_, _) => SwitchTab(true);

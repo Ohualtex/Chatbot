@@ -82,11 +82,7 @@ internal class SettingsSection : FlowLayoutPanel
             else if (child is Label label)
                 label.MaximumSize = new Size(available, 0);
             else if (child is ChatButton button)
-            {
-                int textWidth = TextRenderer.MeasureText(button.Text, button.Font, Size.Empty,
-                    TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width;
-                button.Width = Math.Min(available, textWidth + LogicalToDeviceUnits(36));
-            }
+                button.Width = Math.Min(available, button.MeasureLabelWidth());
             else
                 child.Width = available;
         }

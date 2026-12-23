@@ -207,6 +207,9 @@ internal static class Glyphs
 
 internal sealed class ChatButton : Button
 {
+    private const int ContentInset = 14;
+    private const int IconGap = 10;
+    private const TextFormatFlags TextFlags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
     private bool hovering;
     private bool pressing;
     private bool pointerFocus;
@@ -248,6 +251,14 @@ internal sealed class ChatButton : Button
         Height = 44;
     }
 
+    internal int MeasureLabelWidth()
+    {
+        int icon = Glyph == Glyph.None ? 0 : LogicalToDeviceUnits(IconSize + IconGap);
+        return MeasureTextWidth() + icon + 2 * LogicalToDeviceUnits(ContentInset + TrailingSpace + 2);
+    }
+
+    private int MeasureTextWidth() => TextRenderer.MeasureText(Text, Font, Size.Empty, TextFlags).Width;
+
     protected override bool ShowFocusCues => false;
     public override void NotifyDefault(bool value) => base.NotifyDefault(false);
     protected override void OnMouseEnter(EventArgs e) { hovering = true; Invalidate(); base.OnMouseEnter(e); }
@@ -277,10 +288,10 @@ internal sealed class ChatButton : Button
         }
         Color ink = Enabled ? ForeColor : Color.FromArgb(157, 151, 182);
         int iconSize = LogicalToDeviceUnits(IconSize);
-        int inset = LogicalToDeviceUnits(14);
-        int gap = LogicalToDeviceUnits(10);
+        int inset = LogicalToDeviceUnits(ContentInset);
+        int gap = LogicalToDeviceUnits(IconGap);
         bool hasText = !string.IsNullOrEmpty(Text);
-        int width = hasText ? TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width : 0;
+        int width = hasText ? MeasureTextWidth() : 0;
         int left = AlignLeft ? inset : Math.Max(inset, (Width - (Glyph == Glyph.None ? width : iconSize + (hasText ? gap + width : 0))) / 2);
         if (Glyph != Glyph.None)
         {
@@ -291,7 +302,7 @@ internal sealed class ChatButton : Button
         int right = inset + LogicalToDeviceUnits(TrailingSpace);
         if (hasText && Width > left + right)
             TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(left, 0, Width - left - right, Height), ink,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                TextFlags | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }
 }
 
