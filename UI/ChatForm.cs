@@ -11,6 +11,9 @@ internal sealed class ChatForm : ThemedForm
     private readonly GeminiService gemini;
     private readonly HistoryStore history;
     private readonly WindowPlacementStore? placement;
+    private readonly Panel workspace = new() { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Theme.Canvas };
+    private TableLayoutPanel? conversationView;
+    private SettingsPage? settingsPage;
     private const int DefaultSidebarWidth = 300;
     private const int MinimumSidebarWidth = 264;
     private int preferredSidebarWidth = DefaultSidebarWidth;
@@ -264,7 +267,9 @@ internal sealed class ChatForm : ThemedForm
         footerRow.Controls.Add(footer, 1, 0);
         body.Controls.Add(footerRow, 0, 3);
         shell.Controls.Add(sidebar, 0, 0);
-        shell.Controls.Add(body, 2, 0);
+        conversationView = body;
+        workspace.Controls.Add(body);
+        shell.Controls.Add(workspace, 2, 0);
         Controls.Add(shell);
         ConfigureSidebarResize(shell, sidebarColumn);
     }
@@ -489,6 +494,7 @@ internal sealed class ChatForm : ThemedForm
 
     private void StartConversation()
     {
+        CloseSettings();
         chatSearch.Clear();
         if (conversations.Count > 0 && IsEmptyChat) { input.Focus(); return; }
         StartConversation(current.Provider, current.Model);
@@ -511,6 +517,9 @@ internal sealed class ChatForm : ThemedForm
 
     private void SelectConversation(ChatConversation conversation, bool save = true)
     {
+        bool wasInSettings = settingsPage is not null;
+        CloseSettings();
+        if (wasInSettings && ReferenceEquals(conversation, current)) return;
         if (ReferenceEquals(current, conversation)) return;
         current = conversation;
         input.Text = conversation.Draft;
@@ -1147,6 +1156,7 @@ internal sealed class ChatForm : ThemedForm
 
     private void ShowConnections()
     {
+        if (settingsPage is not null) return;
         string localModel = UsesCloud ? lastLocalModel : current.Model;
         CloudSettings GetCloudSettings(ChatProvider provider)
         {
@@ -1160,22 +1170,47 @@ internal sealed class ChatForm : ThemedForm
         CloudGenerationOptions GetCloudOptions(ChatProvider provider) => provider == current.Provider
             ? current.CloudOptions : conversations.FirstOrDefault(chat => chat.Provider == provider && chat.Model == GetCloudSettings(provider).Model)?.CloudOptions
                 ?? CloudGenerationOptions.Default;
-        using var dialog = new ConnectionForm(current.Provider, localModel, LocalStatus(localModel), GetCloudSettings,
-            RefreshConnectionAsync, () => LocalStatus(localModel), localOptions, GetCloudOptions)
-        { Font = uiFont };
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        var page = new SettingsPage(current.Provider, localModel, GetCloudSettings, RefreshConnectionAsync,
+            () => LocalStatus(localModel), localOptions, GetCloudOptions, uiFont, smallFont);
+        settingsPage = page;
+        page.CloseRequested += (_, _) => CloseSettings();
+        page.ApplyRequested += (_, _) => ApplyConnectionSettings(page);
+        workspace.Controls.Add(page);
+        page.BringToFront();
+        conversationView?.Hide();
+        page.SelectNextControl(null, true, true, true, false);
+    }
 
-        if (dialog.Provider != ChatProvider.Ollama)
+    private void CloseSettings()
+    {
+        if (settingsPage is not { } page) return;
+        settingsPage = null;
+        page.Dispose();
+        conversationView?.Show();
+        if (editingRow is { } row) row.FocusEditor();
+        else input.Focus();
+    }
+
+    private void ApplyConnectionSettings(SettingsPage page)
+    {
+        var provider = page.Provider;
+        string model = page.CloudModel;
+        string key = page.ApiKey;
+        OllamaOptions local = page.LocalOptions;
+        CloudGenerationOptions cloud = page.CloudOptions;
+        CloseSettings();
+
+        if (provider != ChatProvider.Ollama)
         {
-            string? previousKey = CloudKey(dialog.Provider);
-            bool keyReplaced = previousKey is not null && !string.Equals(previousKey, dialog.ApiKey, StringComparison.Ordinal);
-            cloudSettings[dialog.Provider] = new CloudSettings(dialog.CloudModel, dialog.ApiKey);
+            string? previousKey = CloudKey(provider);
+            bool keyReplaced = previousKey is not null && !string.Equals(previousKey, key, StringComparison.Ordinal);
+            cloudSettings[provider] = new CloudSettings(model, key);
             // Entering the first key after a restart unlocks the restored conversation.
-            if (dialog.Provider != current.Provider || keyReplaced || current.Model != dialog.CloudModel)
-                StartConversation(dialog.Provider, dialog.CloudModel, cloudOptions: dialog.CloudOptions);
+            if (provider != current.Provider || keyReplaced || current.Model != model)
+                StartConversation(provider, model, cloudOptions: cloud);
             else
             {
-                current.CloudOptions = dialog.CloudOptions;
+                current.CloudOptions = cloud;
                 SaveHistory();
                 UpdateConnectionStatus();
                 RefreshInput();
@@ -1183,11 +1218,11 @@ internal sealed class ChatForm : ThemedForm
         }
         else if (UsesCloud)
         {
-            StartConversation(ChatProvider.Ollama, lastLocalModel, dialog.LocalOptions);
+            StartConversation(ChatProvider.Ollama, lastLocalModel, local);
         }
         else
         {
-            current.LocalOptions = dialog.LocalOptions;
+            current.LocalOptions = local;
             SaveHistory();
         }
     }
