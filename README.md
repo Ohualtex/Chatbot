@@ -16,12 +16,12 @@ Local inference with Qwen3 4B Instruct has been verified end to end. Cloud integ
 - Context-aware replies, including stateless Gemini conversation steps.
 - Live streaming responses from all four providers, with cancellation and provider-specific error feedback.
 - Retention of partially generated text when a new response is stopped.
-- Configurable local and cloud model parameters stored per conversation.
+- In-app settings for provider connections and per-conversation model parameters.
 - Optional system instructions to customize the assistant's role or behavior independently in each conversation.
 - Conversation export to Markdown or plain text.
 - Markdown rendering for assistant replies, including headings, emphasis, and lists.
 - Dedicated code cards with language labels, syntax highlighting, horizontal scrolling, and code copying.
-- Automatic restoration of the main window size, position, and maximized state.
+- Resizable chat sidebar and automatic restoration of window size, position, and maximized state.
 - Responsive conversation layout with selectable assistant text and themed native window controls.
 
 ## Supported providers
@@ -48,21 +48,21 @@ The package requires the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/
    ollama pull qwen3:4b-instruct
    ```
 
-3. Open Chatbot and select an installed model. If Ollama is not detected, open **Settings** and refresh the connection.
+3. Open Chatbot and select an installed model. If Ollama is not detected, open **Settings → Providers & models** and select **Refresh connection**.
 
 Chatbot connects to Ollama at `http://127.0.0.1:11434`. The initial model download requires internet access. Local chat requests go to the Ollama service on the same device.
 
 ## Cloud provider setup
 
 1. Obtain an API key from your chosen provider.
-2. Open **Settings**, select **OpenAI • Cloud**, **Anthropic • Cloud**, or **Gemini • Cloud**, and enter the API key and model ID.
+2. Open **Settings → Providers & models**, select **OpenAI • Cloud**, **Anthropic • Cloud**, or **Gemini • Cloud**, then enter the model ID and API key.
 3. Select **Apply** to open a conversation with that provider and send a message. For an existing cloud conversation, re-enter its API key after restarting the application.
 
 Cloud requests require an internet connection and may incur API usage charges. Model availability and usage limits depend on the provider and the API account.
 
 ## Model parameters
 
-Open **Settings → Model parameters…** to configure the current conversation. Defaults preserve the original model behavior, and new conversations inherit the previous settings when the provider stays the same.
+In **Settings**, choose a provider in **Providers & models**, then open **Model parameters**. Select **Apply** to save the connection and parameters together. Use **Cancel** or the back arrow to return to your conversation without applying changes. New conversations inherit the previous model parameters when the provider stays the same.
 
 | Provider | Parameters |
 | --- | --- |
@@ -79,7 +79,7 @@ Open a conversation's three-dot menu and select **System instruction…** to cus
 
 > Act as a C# tutor. Explain concepts with short examples and ask a follow-up question.
 
-Select **Apply** to save the instruction. Use **Clear** and then **Apply** to return to the model's default behavior. The instruction is optional and limited to 4,096 characters.
+Select **Apply** to save the instruction. Use **Clear** and then **Apply** to return to the model's default behavior. The instruction is optional and limited to 4,096 characters. A sparkle beside the conversation name indicates that an instruction is set.
 
 Instructions are saved locally with their conversation and are not inherited by new chats. They apply to future requests, including regeneration and message editing, without changing previous messages. All four providers are supported, and instructions cannot be changed for a conversation while its response is being generated.
 
@@ -108,7 +108,9 @@ Use the sidebar search to find conversations by title or message content. The th
 
 These actions work with all four supported providers. Editing and regeneration are disabled while a response is being generated.
 
-### Streaming and code
+### Writing and streaming
+
+Press **Enter** to send or **Shift+Enter** to insert a new line. The message field grows as you type and scrolls once it reaches six lines.
 
 Responses appear as they are generated. Select **Stop** to cancel a request. A stopped new response retains the text received so far and is excluded from the context used for future responses. Stopping a regeneration or edit preserves the original conversation. Output-limit and interruption notices are shown separately from the response text.
 
@@ -122,9 +124,11 @@ A response interrupted by closing the application is marked as interrupted when 
 
 Messages, system instructions, and conversation context in cloud conversations are sent to the selected provider. Cloud services may process or retain data according to their terms. Model files are managed by Ollama separately.
 
-## Window placement
+## Window and sidebar
 
 On the first launch, Chatbot opens centered at roughly 75% of the current monitor’s usable width and height. Its normal size and position, as well as its maximized state, are saved in `%LOCALAPPDATA%\Chatbot\window-placement.json` when it closes. Saved bounds are adjusted if the display configuration changes.
+
+Drag the right edge of the chat sidebar to resize it. It starts at 300 px at 100% display scaling and normally ranges from 264 px to one third of the usable window width. Chatbot remembers your preferred width when it closes and restores it as space permits.
 
 ## Automated packaging
 
@@ -132,10 +136,10 @@ The [Windows packaging workflow](.github/workflows/package-windows.yml) builds a
 
 ## Screenshots
 
-The chat screenshot shows a live Qwen3 4B Instruct response with a highlighted C# code block. The cloud settings screenshot uses a masked test key; the model parameters screenshot illustrates configurable output and reasoning settings.
+These screens show an example local conversation with highlighted C# code, the in-app Gemini connection page with a masked test key, and the model parameters tab.
 
-![Chatbot with a formatted Qwen3 4B Instruct reply](docs/screenshots/chat.png)
+![Chatbot conversation showing a highlighted C# code block](docs/screenshots/chat.png)
 
-![Gemini cloud connection settings](docs/screenshots/cloud-settings.png)
+![In-app Gemini connection settings](docs/screenshots/cloud-settings.png)
 
-![Cloud model parameters](docs/screenshots/model-parameters.png)
+![In-app output and reasoning parameters](docs/screenshots/model-parameters.png)
