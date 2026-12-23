@@ -160,7 +160,7 @@ internal sealed class ChatForm : ThemedForm
         sidebar.Controls.Add(brand, 0, 0);
         sidebar.Controls.Add(newChat, 0, 1);
         sidebar.Controls.Add(chatSearch, 0, 2);
-        sidebar.Controls.Add(chatList, 0, 3);
+        sidebar.Controls.Add(new ThemedScrollHost(chatList, "Scroll chat list"), 0, 3);
         sidebar.Controls.Add(settings, 0, 4);
 
         var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(22, 27, 22, 14), Margin = Padding.Empty, BackColor = Theme.Canvas };
@@ -221,7 +221,7 @@ internal sealed class ChatForm : ThemedForm
         composerLayout.Controls.Add(actions, 2, 0);
         composer.Controls.Add(composerLayout);
         body.Controls.Add(header, 0, 0);
-        body.Controls.Add(transcript, 0, 1);
+        body.Controls.Add(new ThemedScrollHost(transcript, "Scroll conversation"), 0, 1);
         body.Controls.Add(composer, 0, 2);
 
         const int maximumLines = 6;
@@ -248,7 +248,7 @@ internal sealed class ChatForm : ThemedForm
                 composerRow.Height = height;
                 body.PerformLayout();
                 if (follow)
-                    transcript.AutoScrollPosition = new Point(0, Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height));
+                    ThemedScrollHost.ScrollTo(transcript, new Point(0, Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height)));
             }
             finally { fittingComposer = false; }
         }
@@ -636,7 +636,7 @@ internal sealed class ChatForm : ThemedForm
 
         Point scroll = chatList.AutoScrollPosition;
         RefreshChatList();
-        chatList.AutoScrollPosition = new Point(0, -scroll.Y);
+        ThemedScrollHost.ScrollTo(chatList, new Point(0, -scroll.Y));
     }
 
     private void RenameConversation(ChatConversation conversation)
@@ -705,7 +705,7 @@ internal sealed class ChatForm : ThemedForm
     private void RenderConversation(bool follow = true)
     {
         int previous = -transcript.AutoScrollPosition.Y;
-        transcript.AutoScrollPosition = Point.Empty;
+        ThemedScrollHost.ScrollTo(transcript, Point.Empty);
         transcript.SuspendLayout();
         editingRow = null;
         assistantRows.Clear();
@@ -741,7 +741,7 @@ internal sealed class ChatForm : ThemedForm
         }
         ResizeRows();
         transcript.ResumeLayout(true);
-        transcript.AutoScrollPosition = new Point(0, follow ? Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height) : previous);
+        ThemedScrollHost.ScrollTo(transcript, new Point(0, follow ? Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height) : previous));
     }
 
     private void RefreshStreamingPreview(bool force = false)
@@ -768,7 +768,7 @@ internal sealed class ChatForm : ThemedForm
             }
         }
         finally { transcript.ResumeLayout(true); }
-        if (follow) transcript.AutoScrollPosition = new Point(0, Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height));
+        if (follow) ThemedScrollHost.ScrollTo(transcript, new Point(0, Math.Max(0, transcript.AutoScrollMinSize.Height - transcript.ClientSize.Height)));
     }
 
     private void BeginStreaming(ChatTurn turn)

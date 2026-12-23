@@ -11,7 +11,7 @@ internal sealed class SettingsPage : Panel
     private readonly SettingsSection connection = new();
     private readonly SettingsSection local = new();
     private readonly SettingsSection cloud = new();
-    private readonly BufferedScrollPanel viewport = new() { Dock = DockStyle.Fill, AutoScroll = true, Margin = Padding.Empty };
+    private readonly BufferedScrollPanel viewport = new() { Dock = DockStyle.Fill, AutoScroll = true, Margin = Padding.Empty, BackColor = Theme.Canvas };
     private readonly ChatButton apply = new("Apply", Glyph.None, primary: true) { Dock = DockStyle.Fill, BackColor = Theme.Canvas };
     private readonly ChatButton connectionTab = new("Providers & models", Glyph.None) { Dock = DockStyle.Fill, BackColor = Theme.Canvas };
     private readonly ChatButton parametersTab = new("Model parameters", Glyph.None) { Dock = DockStyle.Fill, BackColor = Theme.Canvas };
@@ -114,7 +114,7 @@ internal sealed class SettingsPage : Panel
 
         viewport.Controls.Add(connection);
         viewport.Controls.Add(parameters);
-        root.Controls.Add(viewport, 0, 2);
+        root.Controls.Add(new ThemedScrollHost(viewport, "Scroll settings"), 0, 2);
 
         var actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
         actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -201,7 +201,7 @@ internal sealed class SettingsPage : Panel
     private void SwitchTab(bool showParameters)
     {
         showingParameters = showParameters;
-        viewport.AutoScrollPosition = Point.Empty;
+        ThemedScrollHost.ScrollTo(viewport, Point.Empty);
         connection.Visible = !showParameters;
         parameters.Visible = showParameters;
         connectionTab.Surface = showParameters ? Theme.Sidebar : Theme.Selection;
